@@ -1,0 +1,37 @@
+// Turkish strings of the welcome page, the menu and the browser demo, keyed by the English source text.
+export const app = {
+  Language: 'Dil',
+  'Reading your notes…': 'Notların okunuyor…',
+  'This folder could not be opened. Check that it exists and that you may read it, then try again.': 'Bu klasör açılamadı. Klasörün yerinde durduğunu ve okuma iznin olduğunu kontrol edip yeniden dene.',
+  'The folder you used last is no longer there: {path}': 'Son kullandığın klasör artık yerinde değil: {path}',
+  'Your notes as a group of islands. Every topic is an island, every note is a house, and a house never moves by itself.': 'Notların bir takımada olur. Her konu bir ada, her not bir evdir ve evler kendiliğinden yer değiştirmez.',
+  'Choose your notes folder': 'Not klasörünü seç',
+  'Try it with sample notes': 'Örnek notlarla dene',
+  'Obsidian vaults on this computer': 'Bu bilgisayardaki Obsidian kasaları',
+  'Any folder of Markdown files works. Nothing leaves this computer, and a file only changes when you edit it here.': 'Markdown dosyaları olan her klasör olur. Bilgisayarından dışarı bir şey çıkmaz; bir dosya yalnız burada düzenlersen değişir.',
+
+  'Your notes may still be saving.': 'Notların hâlâ kaydediliyor olabilir.',
+  'Reload the window anyway?': 'Pencere yine de yeniden yüklensin mi?',
+  'Close the app anyway?': 'Uygulama yine de kapatılsın mı?',
+  Wait: 'Bekle',
+  'Reload anyway': 'Yine de yükle',
+  'Close anyway': 'Yine de kapat',
+
+  File: 'Dosya',
+  'Open another folder…': 'Başka klasör aç…',
+  Quit: 'Çıkış',
+  Edit: 'Düzenle',
+  Cut: 'Kes',
+  Copy: 'Kopyala',
+  Paste: 'Yapıştır',
+  'Select all': 'Tümünü seç',
+  View: 'Görünüm',
+  'Scan the folder again': 'Klasörü yeniden tara',
+  'Reload the window': 'Pencereyi yeniden yükle',
+  'Full screen': 'Tam ekran',
+  Minimise: 'Küçült',
+  'Developer tools': 'Geliştirici araçları',
+
+  'You are trying Notepelago with made-up notes. Changes stay in this tab.': 'Uydurma notlarla deniyorsun. Değişiklikler bu sekmede kalır.',
+  'Get the app': 'Uygulamayı indir',
+};

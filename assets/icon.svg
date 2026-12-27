@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Notepelago</title>
+  <defs>
+    <clipPath id="a"><rect width="512" height="512" rx="112"/></clipPath>
+    <linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6e3bb"/><stop offset="1" stop-color="#e9f1ec"/></linearGradient>
+    <linearGradient id="w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2aa7a4"/><stop offset="1" stop-color="#0c5a66"/></linearGradient>
+  </defs>
+  <g clip-path="url(#a)">
+    <rect width="512" height="512" fill="url(#s)"/>
+    <path d="M330 306c18-40 44-62 72-62 34 0 58 24 110 62z" fill="#9db7a9"/>
+    <rect y="304" width="512" height="208" fill="url(#w)"/>
+    <ellipse cx="236" cy="366" rx="212" ry="50" fill="#8fe0cf"/>
+    <path d="M52 362c22-22 40-34 62-70 28-46 60-104 104-104 40 0 58 34 92 64 34 32 78 68 118 110-52 26-116 34-192 34-78 0-140-8-184-34z" fill="#d9bd84"/>
+    <path d="M78 336c14-14 24-26 36-44 28-46 60-104 104-104 40 0 58 34 92 64 28 26 62 54 92 84-36 8-70-6-104 4-40 12-70 6-108-2-42-8-74 10-112-2z" fill="#6f9445"/>
+    <path d="M218 188c40 0 58 34 92 64 28 26 62 54 92 84-36 8-70-6-104 4-22-50-60-96-80-152z" fill="#557a35"/>
+    <path d="M184 252l74-58 74 58v96H184z" fill="#fdf8ec"/>
+    <path d="M258 194l74 58v96h-74z" fill="#e6dcc4"/>
+    <path d="M160 262l98-82 98 82-18 20-80-66-80 66z" fill="#cf5a2c"/>
+    <path d="M258 180l98 82-18 20-80-66z" fill="#a9421c"/>
+    <rect x="202" y="278" width="38" height="40" rx="4" fill="#ffc34a"/>
+    <path d="M276 348v-48a17 17 0 0 1 34 0v48z" fill="#17616b"/>
+    <path d="M60 426h132M236 446h180M96 474h108" stroke="#8fe0cf" stroke-width="12" stroke-linecap="round" opacity=".55" fill="none"/>
+  </g>
+</svg>

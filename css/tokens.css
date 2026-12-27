@@ -1,0 +1,113 @@
+/* Colours, type and sizes of the whole app. The first groups belong to the map; the --c-*, --fs-*, --sp-*
+   and --r-* names are used by the notes workspace. */
+:root {
+  color-scheme: light;
+
+  /* Colour */
+  --mist: #eaf1f0;
+  --mist-2: #d7e4e3;
+  --mist-3: #b4cacb;
+  --mist-line: #7f9ea1;          /* edges of fields and boxes, at least 2.4 against the background */
+  --paper: #fff;
+  --ink: #0e333b;
+  --ink-2: #1f474f;
+  --ink-soft: #456369;
+  --sea: #17616b;
+  --sail: #b8321f;
+  --sail-text: #9c2415;
+  --mustard: #e2a32a;
+  --mustard-ink: #2b1c00;
+  --glow: #edf4f2;               /* halo around text on the map */
+  --water: #cfdedd;              /* background until the map is drawn */
+
+  /* Type */
+  --font-title: "Literata Variable", "Sitka Display", "Sitka", Constantia, "Iowan Old Style", "Palatino", "Noto Serif", Georgia, serif;
+  --font-read: "Literata Variable", "Sitka Text", "Sitka", Constantia, "Iowan Old Style", "Palatino", "Noto Serif", Georgia, serif;
+  --font-ui: "Alegreya Sans", Candara, "Segoe UI Variable Text", "Segoe UI", Optima, "Noto Sans", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --text-s: 14.5px;
+  --text-m: 16px;
+  --text-l: 17px;
+  --text-read: 18.5px;
+  --title-s: 20px;
+  --title-m: 27px;
+  --title-l: 42px;
+
+  /* Size */
+  --edge: 28px;
+  --edge-top: 24px;
+  --control: 44px;
+  --panel-w: 290px;
+  --note-w: min(690px, 54vw);
+  --round: 4px;
+  --round-s: 3px;
+
+  /* Movement */
+  --settle: 0.7s ease-out;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --t-fast: 140ms;
+  --t-med: 260ms;
+
+  /* Notes workspace: surfaces and lines */
+  --c-control: var(--paper);
+  --c-line: rgb(14 51 59 / 0.16);
+  --c-line-strong: rgb(14 51 59 / 0.4);
+  --c-control-text: var(--ink);
+  --c-dialog: var(--mist);
+  --c-card: #f7faf9;
+  --c-card-2: #f7faf9;
+  --c-card-line: rgb(14 51 59 / 0.12);
+  --c-field: var(--paper);
+  --c-field-line: var(--mist-line);
+  --c-field-line-focus: var(--sea);
+  --c-row-hover: rgb(14 51 59 / 0.06);
+  --c-scroll: var(--mist-line);
+
+  /* Notes workspace: text and accents */
+  --c-text-1: var(--ink);
+  --c-text-2: #16414a;
+  --c-text-3: #315259;
+  --c-text-4: #3f5d64;
+  --c-text-5: #45626a;
+  --c-warn: var(--sail);
+  --c-code: #8a4a10;
+  --c-ok: #1d6b45;
+  --c-accent: var(--sea);
+  --c-caret: var(--sail);
+
+  /* Notes workspace: type */
+  --font: var(--font-ui);
+  --fs-2xs: 12px;
+  --fs-xs: 12.5px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
+  --fs-base: 14.5px;
+  --fs-body: 15px;
+  --fs-lg: 17px;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --lh-snug: 1.45;
+  --ls-caps: 0;
+  --ls-tight: -0.015em;
+
+  /* Notes workspace: spacing and corners */
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --r-xs: 4px;
+  --r-sm: 3px;
+  --r-md: 4px;
+  --r-lg: 5px;
+  --r-xl: 6px;
+  --r-pill: 999px;
+  --shadow-dialog: 0 18px 60px rgb(14 51 59 / 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-fast: 0ms;
+    --t-med: 0ms;
+  }
+}

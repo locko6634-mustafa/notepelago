@@ -1,0 +1,115 @@
+{
+  "name": "notepelago",
+  "version": "1.0.0",
+  "description": "Your Markdown notes as a 3D archipelago: every topic is an island, every note is a house that stays where it is.",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test \"electron/*.test.mjs\" \"js/**/*.test.mjs\" \"tools/*.test.mjs\"",
+    "test:app": "node tools/selftest.mjs",
+    "samples": "node tools/sample-vault.mjs",
+    "demo": "node tools/build-demo.mjs",
+    "vendor": "node tools/bundle-vendor.mjs",
+    "prepare": "node tools/bundle-vendor.mjs",
+    "dist": "electron-builder --win nsis"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/locko6634-mustafa/notepelago.git"
+  },
+  "keywords": [
+    "markdown",
+    "notes",
+    "obsidian",
+    "threejs",
+    "electron",
+    "knowledge-map",
+    "pkm"
+  ],
+  "author": "Mustafa Ayverdi",
+  "license": "MIT",
+  "build": {
+    "appId": "io.github.locko6634-mustafa.notepelago",
+    "productName": "Notepelago",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "index.html",
+      "welcome.html",
+      "LICENSE",
+      "THIRD_PARTY_NOTICES.md",
+      "package.json",
+      "electron/**/*.js",
+      "js/**/*",
+      "css/**/*",
+      "vendor/**/*",
+      "assets/icon.*",
+      "samples/**/*",
+      "tools/sample-vault.mjs",
+      "!**/*.test.mjs",
+      "!js/demo/**",
+      "!css/demo.css",
+      "!node_modules/**"
+    ],
+    "electronLanguages": [
+      "en-US",
+      "en-GB",
+      "tr"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Notepelago-Setup-${version}.${ext}",
+      "differentialPackage": false,
+      "include": "build/installer.nsh"
+    },
+    "publish": null,
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false
+    }
+  },
+  "devDependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.5",
+    "@fontsource-variable/literata": "^6.0.1",
+    "@fontsource/alegreya-sans": "^6.0.1",
+    "@lezer/common": "^1.5.7",
+    "@lezer/highlight": "^1.2.5",
+    "codemirror": "^6.0.2",
+    "dompurify": "^3.5.2",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "markdown-it": "^15.2.2",
+    "three": "^0.188.0"
+  },
+  "overrides": {
+    "minimatch": "^11.0.8",
+    "semver": "^7.8.6",
+    "tar": "^8.2.2"
+  }
+}

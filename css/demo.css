@@ -1,0 +1,35 @@
+/* Browser demo only: a strip under the map with the notice and the link to the app. */
+:root { --demo-bar: 38px; }
+
+#scene,
+.map-app .ui,
+.map-app .nw { bottom: calc(var(--demo-bar) + env(safe-area-inset-bottom)); }
+
+.demo-bar {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 18px;
+  height: calc(var(--demo-bar) + env(safe-area-inset-bottom));
+  margin: 0;
+  padding: 0 14px env(safe-area-inset-bottom);
+  background: var(--ink);
+  color: var(--mist);
+  font-size: 15px;
+  line-height: 1.2;
+}
+
+.demo-bar a {
+  flex: none;
+  padding: 5px 0;
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 760px) {
+  :root { --demo-bar: 48px; }
+  .demo-bar { justify-content: space-between; font-size: 14px; }
+}
