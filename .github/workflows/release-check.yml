@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  RELEASE: 5e5a47b0c4b994eed27849ca11fc1c812c651ef2
+  RELEASE: 6a2ce7de7fee30c47307ee1f01c22b95ac5dfb95
 jobs:
   build:
     runs-on: windows-2025
