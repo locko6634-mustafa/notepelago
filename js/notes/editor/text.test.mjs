@@ -4,6 +4,7 @@ import {
   decodeContent, encodeContent, parseFrontmatter, parseSimpleYaml, setTaskAtLine, cycleTaskLine,
   parseWikilinkInner, findWikilinks, linkAt, extractOutline, sectionByHeading, blockById,
     countWords, countChars, fuzzyScore, fuzzyFilter, extractFootnotes, detectIndentUnit, normHeading,
+  startOffset, appendTask,
   } from './text.js';
 
 const roundtrip = (raw) => {
@@ -145,4 +146,23 @@ test('smallest change', async () => {
     assert.equal(apply(a, diffRange(a, b)), b);
   }
   assert.deepEqual(diffRange('x\ny\nz', 'x\nY\nz'), { from: 2, to: 3, insert: 'Y' });
+});
+
+test('writing starts below the properties and the title', () => {
+  const at = (text) => `${text.slice(0, startOffset(text))}|${text.slice(startOffset(text))}`;
+  assert.equal(at('# My idea\n\n'), '# My idea\n\n|');
+  assert.equal(at('---\nisland: "Garden"\n---\n# Seeds\n\n'), '---\nisland: "Garden"\n---\n# Seeds\n\n|');
+  assert.equal(at('---\ntags: [a]\n---\n\n# Seeds\n\nSow in May.\n'), '---\ntags: [a]\n---\n\n# Seeds\n\n|Sow in May.\n');
+  assert.equal(at('No title here\n'), '|No title here\n');
+  assert.equal(at('# Only a title'), '# Only a title|');
+  assert.equal(at('---\na: b\n---'), '---\na: b\n---|');
+  assert.equal(at('# One\n# Two\n'), '# One\n|# Two\n');
+  assert.equal(at(''), '|');
+});
+
+test('a task goes to the end of the note and nothing else changes', () => {
+  assert.equal(appendTask('', 'Call  Ada ', '2026-12-30'), '- [ ] Call Ada 📅 2026-12-30\n');
+  assert.equal(appendTask('# A\n\ntext', 'b', ''), '# A\n\ntext\n\n- [ ] b\n');
+  assert.equal(appendTask('- [ ] a\n', 'b', ''), '- [ ] a\n- [ ] b\n');
+  assert.equal(appendTask('text  \n\n\n', 'b', ''), 'text  \n\n\n- [ ] b\n');
 });

@@ -31,3 +31,50 @@ test('the page cannot choose the folder or the rules', () => {
   const s = open('{}');
   for (const patch of [{ vaultPath: '/x' }, { mapRules: {} }, { __proto__: null, constructor: 1 }]) assert.equal(s.setFromRenderer(patch).code, 'invalid');
 });
+
+test('tabs and folder names belong to one notes folder, the rest is common', () => {
+  const s = open('{"vaultPath":"/a","fontSize":18,"bookmarks":["old.md"],"workspace":{"tabs":["old.md"]}}');
+  s.useFolder('a');
+  assert.deepEqual(s.get().bookmarks, ['old.md']);
+  s.setFromRenderer({ dailyFolder: 'log', fontSize: 20 });
+  s.useFolder('b', { dailyFolder: 'journal', templatesFolder: 7 });
+  assert.deepEqual(s.get(), { ok: true, vaultPath: '/a', fontSize: 20, dailyFolder: 'journal' });
+  s.setFromRenderer({ workspace: { tabs: ['new.md'] }, dailyFolder: 'mine' });
+  assert.equal(s.get().dailyFolder, 'mine');
+  s.setFromRenderer({ dailyFolder: null });
+  assert.equal(s.get().dailyFolder, 'journal');
+  s.useFolder('a');
+  assert.deepEqual([s.get().workspace, s.get().dailyFolder, s.get().fontSize], [{ tabs: ['old.md'] }, 'log', 20]);
+  assert.equal(s.setFromRenderer({ folders: {} }).code, 'invalid');
+});
+
+test('the folders used longest ago are forgotten first', () => {
+  const s = open('{}');
+  for (let i = 0; i < 40; i += 1) {
+    s.useFolder(`f${i}`);
+    s.setFromRenderer({ dailyFolder: `d${i}` });
+  }
+  s.useFolder('f5');
+  assert.equal(s.get().dailyFolder, undefined);
+  s.useFolder('f39');
+  assert.equal(s.get().dailyFolder, 'd39');
+  s.useFolder('f11');
+  assert.equal(s.get().dailyFolder, 'd11');
+});
+
+test('daily note and template folders of an Obsidian vault are used', () => {
+  const { obsidianDefaults } = createRequire(import.meta.url)('./folders.js');
+  const root = fs.mkdtempSync(path.join(dir, 'vault-'));
+  assert.deepEqual(obsidianDefaults(root), {});
+  fs.mkdirSync(path.join(root, '.obsidian'));
+  const write = (name, value) => fs.writeFileSync(path.join(root, '.obsidian', name), JSON.stringify(value));
+  write('daily-notes.json', { folder: '/Journal/', format: 'YYYY-MM-DD', template: 'Meta/Day' });
+  write('templates.json', { folder: 'Meta' });
+  write('app.json', { newFileLocation: 'folder', newFileFolderPath: 'Inbox' });
+  assert.deepEqual(obsidianDefaults(root), { dailyFolder: 'Journal', dailyFormat: 'YYYY-MM-DD', dailyTemplate: 'Meta/Day.md', templatesFolder: 'Meta', newNoteFolder: 'Inbox' });
+  write('daily-notes.json', { folder: '../outside', format: 'dddd, MMMM Do YYYY' });
+  write('app.json', { newFileLocation: 'root', newFileFolderPath: 'Inbox' });
+  assert.deepEqual(obsidianDefaults(root), { templatesFolder: 'Meta' });
+  fs.writeFileSync(path.join(root, '.obsidian', 'templates.json'), 'null');
+  assert.deepEqual(obsidianDefaults(root), {});
+});

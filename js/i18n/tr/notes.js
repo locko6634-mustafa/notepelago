@@ -347,4 +347,10 @@ export const notes = {
   '{n} read only files were skipped.': '{n} salt okunur dosya atlandı.',
   '“{name}” and the {n} items inside it move to the system trash, where you can restore them.': '“{name}” ve içindeki {n} öğe sistem çöp kutusuna taşınacak; oradan geri alınabilir.',
   '{n} notes link here; their links will stop working.': '{n} not buraya bağlantı veriyor; bağlantıları çalışmaz olacak.',
+
+  'Text of the note': 'Not metni',
+  Task: 'İş',
+  'Add a task with a date': 'Tarihli iş ekle',
+  'This note does not exist yet': 'Bu not henüz yok',
+  '“{name}” is linked, but there is no such note. Create it?': '“{name}” bağlantısının notu yok. Oluşturulsun mu?',
 };

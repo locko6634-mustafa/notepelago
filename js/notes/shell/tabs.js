@@ -431,18 +431,20 @@ export function createTabs({ strip, panes, ws }) {
       if (save && !(await settle(tab))) return false;
       const i = tabs.indexOf(tab);
       if (i === -1) return;
+      const focused = [document.body, null].includes(document.activeElement)
+        || tab.pane.contains(document.activeElement) || tab.el.contains(document.activeElement);
       dropView(tab);
       tab.pane.remove();
       tab.el.remove();
       tabs.splice(i, 1);
       if (active === tab) {
-        active = null;
         const next = tabs[i] || tabs[i - 1] || null;
         if (next) await api.activate(next);
         else {
           show(null);
           ws.onActiveChanged(null);
         }
+        if (focused) (active?.view ?? active?.el ?? emptyPane.querySelector('button')).focus();
       }
       ws.persistTabs();
       return true;

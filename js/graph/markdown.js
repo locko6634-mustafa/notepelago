@@ -148,6 +148,20 @@ export function tagsOf(meta) {
   return list.filter((v) => typeof v === 'string').map((v) => v.replace(/^#/, '').trim()).filter(Boolean);
 }
 
+const TAG = /(^|[\s(,;])#([\p{L}\p{N}_\-/]+)/gu;
+
+/** Tags written in one line of text; "#12" is a number, not a tag. */
+export function tagsInLine(line) {
+  if (!line.includes('#')) return [];
+  return [...line.replace(/`[^`\n]*`/g, ' ').matchAll(TAG)].map((m) => m[2].replace(/[/-]+$/, '')).filter((tag) => /[^\d/]/u.test(tag));
+}
+
+export function aliasesOf(meta) {
+  const raw = meta.aliases ?? meta.alias;
+  const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(',') : [];
+  return list.filter((v) => typeof v === 'string').map((v) => v.trim()).filter(Boolean);
+}
+
 // ---------------------------------------------------------------- dates ("YYYY-MM-DD" strings compare correctly)
 
 const pad = (v) => String(v).padStart(2, '0');
@@ -249,9 +263,14 @@ export function readNote({ path, text, modified, git }, { titleFields }) {
   let created = firstDay(meta, ['created_at', 'created', 'date']) ?? named ?? git?.first ?? modified;
   const updated = firstDay(meta, ['updated_at', 'updated', 'modified']) ?? named ?? git?.last ?? modified;
   if (created > updated) created = updated;
+  const tags = [...new Set([...tagsOf(meta), ...lines.filter((line) => !heading(line)).flatMap(tagsInLine)])];
+  const aliases = aliasesOf(meta);
 
   return {
-    page: { id: path.replace(/\.md$/i, ''), title, path, created, updated, excerpt: clip(words, 320), ideas: readIdeas(lines, title, words) },
+    page: {
+      id: path.replace(/\.md$/i, ''), title, path, created, updated, excerpt: clip(words, 320), ideas: readIdeas(lines, title, words),
+      ...(tags.length ? { tags } : {}), ...(aliases.length ? { aliases } : {}),
+    },
     meta,
     body,
     lines,

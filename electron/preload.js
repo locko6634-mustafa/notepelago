@@ -37,6 +37,8 @@ contextBridge.exposeInMainWorld('notepelago', {
     duplicate: call('vault:duplicate'),
     trash: call('vault:trash'),
     search: call('vault:search'),
+    /** Notes that hold every word: { results: [{ path, line, text }], truncated } */
+    find: call('vault:find'),
     keep: call('vault:keep'),
     history: call('vault:history'),
     readVersion: call('vault:readVersion'),

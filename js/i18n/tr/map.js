@@ -25,12 +25,11 @@ export const map = {
   '{title}, {when}': '{title}, {when}',
 
   // map and cover
-  'Map of your notes. Topics are islands, notes are houses. Arrow keys turn the map, plus and minus zoom. The Topics button lists the same notes.':
-    'Notların haritası. Konular ada, notlar ev. Ok tuşları çevirir, artı ve eksi yaklaştırıp uzaklaştırır. Aynı notlar Konular düğmesinde liste olarak durur.',
+  'Map of your notes. Topics are islands, notes are houses. Arrow keys turn the map, with Shift they move it, plus and minus zoom. The Topics button lists the same notes.':
+    'Notların haritası. Konular ada, notlar ev. Ok tuşları çevirir, Shift ile kaydırır, artı ve eksi yaklaştırıp uzaklaştırır. Aynı notlar Konular düğmesinde liste olarak durur.',
   'Building the islands': 'Adalar kuruluyor',
   'Reading your notes': 'Notların okunuyor',
   'No notes yet': 'Henüz not yok',
-  'Write your first note and the first island appears here.': 'İlk notu yazınca burada ilk ada belirir.',
   'Open the notes workspace': 'Not çalışma alanını aç',
   'The map could not be read': 'Notların haritası okunamadı',
   'The map data is missing or damaged ({reason}). Your notes are not affected.':
@@ -120,4 +119,54 @@ export const map = {
   'Text size, saving and default folders are in the settings of the notes workspace.':
     'Yazı boyutu, kayıt ve klasör ayarları not çalışma alanının kendi ayarlarındadır.',
   'The setting could not be saved. {reason}': 'Ayar kaydedilemedi. {reason}',
+
+  // help
+  Help: 'Yardım',
+  'What you see': 'Gördüklerin',
+  'A topic. Every folder with notes becomes one; notes without a folder of their own share one island.': 'Bir konu. İçinde not olan her klasör bir ada olur; klasörü olmayan notlar tek adada toplanır.',
+  House: 'Ev',
+  'A note. It keeps its place. The more links a note has, the bigger its house.': 'Bir not. Yeri değişmez. Bağlantısı çok olan notun evi büyüktür.',
+  'Light in the windows': 'Pencerede ışık',
+  'Written recently.': 'Yakında yazılmış.',
+  Fog: 'Sis',
+  'Nobody has touched this topic for a long time.': 'Bu konuya uzun süredir dokunulmamış.',
+  'Sailing boat': 'Yelkenli',
+  'An open task with a date. It comes closer as the day approaches and turns red when it is late.': 'Tarihli açık iş. Günü geldikçe yaklaşır, gecikince kızarır.',
+  'Dashed line on the water': 'Suda kesikli çizgi',
+  'Topics whose notes link to each other.': 'Notları birbirine bağlı konular.',
+  'On the map': 'Haritada',
+  Search: 'Ara',
+  'Edit the open note': 'Açık notu düzenle',
+  'Turn the map': 'Haritayı çevir',
+  'Move the map': 'Haritayı kaydır',
+  'Zoom the map': 'Haritayı yaklaştır, uzaklaştır',
+  'One step back': 'Bir adım geri',
+  Everywhere: 'Her yerde',
+  'Open a note by name': 'Adıyla not aç',
+  'All commands': 'Bütün komutlar',
+  'Larger, smaller and normal text': 'Yazıyı büyüt, küçült, normale al',
+  'This help': 'Bu yardım',
+  'While writing': 'Yazarken',
+  'Switch between writing and reading': 'Yazma ve okuma arasında geç',
+  'Search in all notes': 'Bütün notlarda ara',
+  'Task box on or off': 'İş kutusunu aç, kapat',
+  'Let Tab leave the text instead of indenting': 'Tab girinti yapmasın, metinden çıksın',
+  'Back to the map': 'Haritaya dön',
+
+  // tasks and search
+  'Add task': 'İş ekle',
+  'New task': 'Yeni iş',
+  'What has to be done?': 'Ne yapılacak?',
+  'Until when?': 'Ne zamana kadar?',
+  'Write what has to be done.': 'Ne yapılacağını yaz.',
+  'Choose a date. Tasks without a date do not get a boat.': 'Tarih seç. Tarihsiz işin teknesi olmaz.',
+  'The task could not be added. {reason}': 'İş eklenemedi. {reason}',
+  'The task could not be changed. {reason}': 'İş değiştirilemedi. {reason}',
+  'It is written at the end of “{name}” as a line with a box and a date, and a boat sets sail on the map.': '“{name}” notunun sonuna kutulu ve tarihli bir satır olarak yazılır; haritada bir tekne yola çıkar.',
+  'Added to “{name}”. The boat appears in a moment.': '“{name}” notuna eklendi. Tekne birazdan görünür.',
+  '{topic}, in the text: {line}': '{topic}, metinde: {line}',
+  'Searching the text of the notes': 'Notların metni aranıyor',
+  'There is no .md file in this folder. Write your first note and the first island appears here. Every folder with notes becomes an island.':
+    'Bu klasörde .md dosyası yok. İlk notunu yaz, ilk ada burada belirsin. İçinde not olan her klasör bir ada olur.',
+  'Choose another folder': 'Başka klasör seç',
 };

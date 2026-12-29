@@ -34,4 +34,10 @@ export const app = {
 
   'You are trying Notepelago with made-up notes. Changes stay in this tab.': 'Uydurma notlarla deniyorsun. Değişiklikler bu sekmede kalır.',
   'Get the app': 'Uygulamayı indir',
+
+  'Zoom in': 'Büyüt',
+  'Zoom out': 'Ufalt',
+  'Normal size': 'Normal boyut',
+  'No suggestions': 'Öneri yok',
+  'Add to dictionary': 'Sözlüğe ekle',
 };

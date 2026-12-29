@@ -1,6 +1,8 @@
-// Reading panel: the whole note, its tasks, linked notes and history. The text is read from disk, never written here.
+// Reading panel: the whole note, its tasks, linked notes and history. The text is read from disk; only a task box
+// that is ticked here is written back.
 import { n, t } from '../../i18n/index.js';
 import { fold } from '../../ui/format.js';
+import { setTaskAtLine } from '../../notes/editor/text.js';
 import { errorText, unwrap } from '../../notes/core/util.js';
 import { agoText, taskWhen } from '../model.js';
 import { createResolver } from './links.js';
@@ -12,8 +14,8 @@ const LONG_TITLE = 70;
 const MAX_TASKS = 4;
 
 /**
- * actions: readFile(path), fileUrl(path), openNote(id), openIsland(key), openPath(path), searchFor(text),
- *          close(), preview(id|null)
+ * actions: readFile(path), changeFile(path, change, expected), fileUrl(path), openNote(id), openIsland(key), openPath(path),
+ *          openMissing(target, from), addTask(note), searchFor(text), close(), preview(id|null)
  */
 export function createNotePanel(root, model, actions) {
   let note = null;
@@ -24,6 +26,7 @@ export function createNotePanel(root, model, actions) {
 
   const topic = h('button', { class: 'link', attrs: { type: 'button' }, on: { click: () => actions.openIsland(note.topic) } });
   const edit = h('button', { class: 'btn', text: t('Edit'), attrs: { type: 'button' }, on: { click: () => actions.openPath(note.path) } });
+  const addTask = h('button', { class: 'link', text: t('Add task'), attrs: { type: 'button' }, on: { click: () => actions.addTask(note) } });
   const close = h('button', { class: 'link', text: t('Close'), attrs: { type: 'button' }, on: { click: () => actions.close() } });
   const title = h('h1', { class: 'note__title', attrs: { id: 'note-title', tabindex: '-1' } });
   const written = h('p', { class: 'note__meta' });
@@ -51,7 +54,7 @@ export function createNotePanel(root, model, actions) {
   const scroller = h('div', { class: 'note__scroll' }, [title, written, tasks, problem, text, linked, past]);
   const el = h('article', { class: 'note', attrs: { 'aria-labelledby': 'note-title', hidden: true } }, [
     h('div', { class: 'note__in' }, [
-      h('div', { class: 'note__top' }, [topic, h('div', { class: 'note__acts' }, [edit, close])]),
+      h('div', { class: 'note__top' }, [topic, h('div', { class: 'note__acts' }, [edit, addTask, close])]),
       scroller,
     ]),
   ]);
@@ -74,7 +77,26 @@ export function createNotePanel(root, model, actions) {
     const path = info.path || resolve(target, note.path);
     const id = path?.replace(/\.md$/i, '');
     if (id && model.noteById.has(id)) actions.openNote(id);
-    else actions.openPath(path || target);
+    else if (path) actions.openPath(path);
+    else actions.openMissing(target);
+  }
+
+  let ticking = Promise.resolve();
+  /** Writes a ticked box to the file, one after the other. The text on screen is what the change was made for. */
+  function tick(line, checked) {
+    const { path } = note;
+    ticking = ticking.then(async () => {
+      if (note?.path !== path) return;
+      try {
+        shown = await actions.changeFile(path, (content) => setTaskAtLine(content, line, checked), shown);
+      } catch (err) {
+        if (note?.path !== path) return;
+        shown = null;                // the box goes back to what the file says
+        await showText();
+        problem.hidden = false;
+        problem.textContent = t('The task could not be changed. {reason}', { reason: errorText(err) });
+      }
+    });
   }
 
   function clearText() {
@@ -114,26 +136,30 @@ export function createNotePanel(root, model, actions) {
   /** @returns {Promise<{ content?: string, reading?: object, reason: string }>} */
   async function fetchText(path) {
     try {
-      const { content } = unwrap(await actions.readFile(path));
+      const { content, readOnly } = unwrap(await actions.readFile(path));
       if (typeof content !== 'string') return { reason: t('The file could not be read as text.') };
       if (content === shown) return { content, reason: '' };
-      return { content, reading: await import(READING_URL), reason: '' };
+      return { content, readOnly, reading: await import(READING_URL), reason: '' };
     } catch (err) {
       console.warn('Could not show note:', path, err);
       return { reason: errorText(err) };
     }
   }
 
-  function paint(content, reading) {
+  function paint(content, reading, readOnly) {
     const top = scroller.scrollTop;
     const hadFocus = text.contains(document.activeElement);
     clearText();
     shown = content;
-    handle = reading.renderMarkdown(text, content, ctx, { path: note.path, onNavigate: follow, onTag: actions.searchFor });
+    handle = reading.renderMarkdown(text, content, ctx, {
+      path: note.path, onNavigate: follow, onTag: (tag) => actions.searchFor(`#${tag}`), onTaskToggle: readOnly ? null : tick,
+    });
     const properties = text.querySelector(':scope > .md-props');
     const first = [...text.children].find((x) => x !== properties);
     const heading = first?.tagName === 'H1' ? fold(first.textContent.trim()) : '';
-    const shownTitle = fold(note.title);      // very long titles are cut with "…"
+    const shownTitle = fold(note.title);
+    // the map cuts very long titles with "…"; here there is room for the whole one
+    if (shownTitle.endsWith('…') && heading.startsWith(shownTitle.slice(0, -1))) title.textContent = first.textContent.trim();
     if (heading && (heading === shownTitle || (shownTitle.endsWith('…') && heading.startsWith(shownTitle.slice(0, -1))))) first.remove();
     if (!text.querySelector(':scope > :not(.md-props)')) {
       text.prepend(h('p', { class: 'note__plain', text: t('This note is still empty. Press Edit to start writing.') }));
@@ -149,7 +175,7 @@ export function createNotePanel(root, model, actions) {
   async function showText() {
     const mine = ++run;
     if (shown === null) text.setAttribute('aria-busy', 'true');
-    const { content, reading, reason } = await fetchText(note.path);
+    const { content, reading, readOnly, reason } = await fetchText(note.path);
     if (mine !== run) return;
     text.removeAttribute('aria-busy');
     problem.hidden = !reason;
@@ -161,7 +187,7 @@ export function createNotePanel(root, model, actions) {
         : t('The full note could not be shown. {reason}', { reason });
       if (note.excerpt) text.append(h('p', { class: 'note__plain', text: note.excerpt }));
     } else if (reading) {
-      paint(content, reading);
+      paint(content, reading, readOnly);
     }
   }
 

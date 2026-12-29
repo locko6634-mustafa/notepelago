@@ -2,7 +2,7 @@
 // Renderer → main calls. Only the app's own top level page may call; files served from the notes folder may not.
 
 const VAULT_METHODS = ['info', 'tree', 'read', 'write', 'create', 'mkdir', 'rename', 'duplicate', 'trash',
-  'search', 'keep', 'history', 'readVersion'];
+  'search', 'find', 'keep', 'history', 'readVersion'];
 
 /** session() → { vault, layout } of the open folder, or null on the welcome page. */
 function registerIpc({ ipcMain, session, settings, folder, shell, isAppPage, allowedExternal, rebuild, reload, onSettings }) {

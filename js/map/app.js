@@ -3,10 +3,14 @@
 import { getLanguage, t } from '../i18n/index.js';
 import { getBridge } from '../notes/core/bridge.js';
 import { createModel } from './model.js';
+import { appendTask, decodeContent, encodeContent } from '../notes/editor/text.js';
+import { unwrap } from '../notes/core/util.js';
 import { changeLanguage, loadLayout, notesFolder, readSettings, saveLayout, writeSettings } from './store.js';
 import { createBar } from './ui/bar.js';
+import { createHelp } from './ui/help.js';
 import { createLog } from './ui/log.js';
 import { createNewNote } from './ui/new-note.js';
+import { createNewTask } from './ui/new-task.js';
 import { createNotePanel } from './ui/note.js';
 import { h } from './ui/parts.js';
 import { createSettings } from './ui/settings.js';
@@ -17,13 +21,13 @@ const DATA_URL = 'data/graph.json';
 const NARROW = matchMedia('(max-width: 760px)');
 const NOTE_FADE = 70;          // transparent edge of the reading panel, the map shows through
 const SAY_MS = 6000;
-const MAP_LABEL = t('Map of your notes. Topics are islands, notes are houses. Arrow keys turn the map, plus and minus zoom. The Topics button lists the same notes.');
+const MAP_LABEL = t('Map of your notes. Topics are islands, notes are houses. Arrow keys turn the map, with Shift they move it, plus and minus zoom. The Topics button lists the same notes.');
 
 const sceneEl = document.getElementById('scene');
 const uiEl = document.getElementById('ui');
 
 let model = null;
-let ui = null;                 // { bar, tasks, note, topics, log, newNote, settings }
+let ui = null;                 // { bar, tasks, note, topics, log, newNote, settings, help }
 let scene = null;
 let sceneAsked = false;
 let topicsKnown = false;       // a layout made from a graph without topics is not saved
@@ -142,8 +146,11 @@ function onWorkspaceToggle(open) {
   workspaceOpener = null;
 }
 
-/** created: the workspace index may not know the new file yet, so it is refreshed first. */
-async function openNotes({ path, switcher, created = false } = {}) {
+/**
+ * created: the workspace index may not know the new file yet, so it is refreshed first.
+ * missing: target of a link to a note that does not exist; the user is asked whether to create it.
+ */
+async function openNotes({ path, switcher, palette = false, missing = '', created = false } = {}) {
   ui?.bar.collapse();
   workspaceOpener = document.activeElement;
   try {
@@ -159,10 +166,29 @@ async function openNotes({ path, switcher, created = false } = {}) {
       await workspace.index.refresh(path);
       await workspace.openNote(path, { newTab: true });
     }
+    if (missing) await workspace.offerNote(missing);
+    if (palette) workspace.commandPalette();
   } catch (err) {
     console.error('Could not open the notes workspace:', err);
     say(t('The notes workspace could not be opened. Try restarting the app.'));
   }
+}
+
+/**
+ * Changes a note without opening the editor. The file must still hold `expected`, and the write is checked again
+ * against the version that was read. Returns the new content.
+ */
+async function changeFile(path, change, expected) {
+  const { vault } = await getBridge();
+  const now = unwrap(await vault.read(path));
+  if (now.readOnly) throw Object.assign(new Error('Read only'), { code: 'read-only' });
+  if (expected !== undefined && now.content !== expected) throw Object.assign(new Error('Changed on disk'), { code: 'conflict' });
+  const { text, format } = decodeContent(now.content);
+  const content = encodeContent(change(text), format);
+  if (content === now.content) return content;
+  unwrap(await vault.write(path, content, now.sha256));
+  workspace?.notifyWritten(path);
+  return content;
 }
 
 function showFromWorkspace(id) {
@@ -215,12 +241,22 @@ function buildUi() {
     defaultFolder: async () => String((await (await getBridge()).settings.get())?.newNoteFolder ?? ''),
     onCreated: (path) => openNotes({ path, created: true }),
   });
+  const newTask = createNewTask(uiEl, {
+    add: async (target, title, day) => {
+      await changeFile(target.path, (text) => appendTask(text, title, day));
+      ui.note.reload();
+      say(t('Added to “{name}”. The boat appears in a moment.', { name: target.title }));
+    },
+  });
+  const help = createHelp(uiEl);
   const bar = createBar(uiEl, model, {
     openNote,
+    findText: async (query) => unwrap(await (await vault()).find(query)),
     openLog: (query) => log.open(query),
     newNote: () => newNote.open(topicsHere()),
     openTopics: () => topics.open(),
     openSettings: () => settings.open(),
+    openHelp: () => help.open(),
     showAll,
     preview,
     setResults: (ids) => scene?.setResults(ids),
@@ -229,17 +265,20 @@ function buildUi() {
   const tasks = createTasks(uiEl, model, { openNote, preview, onLayoutChange });
   const note = createNotePanel(uiEl, model, {
     readFile: async (path) => (await vault()).read(path),
+    changeFile,
     fileUrl: async (path) => (await vault()).fileUrl(path),
     openNote,
     openIsland,
     openPath,
+    openMissing: (target) => openNotes({ missing: target }),
+    addTask: (target) => newTask.open(target),
     searchFor: (text) => bar.searchFor(text),
     close: () => closeNote(),
     preview,
   });
   // tab order: bar, tasks, reading panel, then the map (index.html)
   uiEl.prepend(bar.el, tasks.el, note.el);
-  ui = { bar, tasks, note, topics, log, newNote, settings };
+  ui = { bar, tasks, note, topics, log, newNote, settings, help };
 }
 
 function updateUi() {
@@ -319,11 +358,14 @@ async function buildScene() {
 }
 
 function showEmpty() {
+  const folder = notesFolder();
   showCover({
     title: t('No notes yet'),
-    text: t('Write your first note and the first island appears here.'),
+    text: t('There is no .md file in this folder. Write your first note and the first island appears here. Every folder with notes becomes an island.'),
     alert: true,
-    buttons: [[t('New note'), () => ui.newNote.open()], [t('Open the notes workspace'), () => openNotes()]],
+    buttons: [[t('New note'), () => ui.newNote.open()], folder
+      ? [t('Choose another folder'), () => folder.choose().then((r) => { if (!r?.ok && !r?.cancelled) say(t('The folder could not be changed.')); })]
+      : [t('Open the notes workspace'), () => openNotes()]],
   });
   cover.dataset.kind = 'empty';
 }
@@ -394,16 +436,32 @@ function refreshGraph() {
 
 // ---------------------------------------------------------------- keyboard
 
+/** Ctrl and a letter, on the map. The workspace has its own list of commands. */
+const COMMANDS = {
+  o: () => openNotes({ switcher: true }),
+  p: () => openNotes({ palette: true }),
+  n: () => ui.newNote.open(ui.note.current()?.topic ?? islandKey),
+  f: () => ui.bar.focus(),
+  e: () => { if (ui.note.isOpen()) openNotes({ path: ui.note.current().path }); },
+};
+
 const isTyping = (el) => el instanceof HTMLElement && (el.isContentEditable || el.matches('input, textarea, select'));
 
 // Capture phase: the preview popover of the reading view closes itself on Esc and has to be noticed first.
 window.addEventListener('keydown', (event) => {
   if (workspaceOpen || event.isComposing) return;
   const command = event.ctrlKey || event.metaKey;
-  if (command && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'o') {
+  const run = command && !event.altKey && !event.shiftKey && Object.hasOwn(COMMANDS, event.key.toLowerCase()) && COMMANDS[event.key.toLowerCase()];
+  if (run && ui) {
     event.preventDefault();
     document.querySelector('dialog[open]')?.close();
-    openNotes({ switcher: true });
+    run();
+    return;
+  }
+  if (event.key === 'F1' && ui) {
+    event.preventDefault();
+    document.querySelector('dialog[open]')?.close();
+    ui.help.open();
     return;
   }
   if (!ui || document.querySelector('dialog[open]')) return;     // the native dialog handles Esc itself

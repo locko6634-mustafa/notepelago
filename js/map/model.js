@@ -76,6 +76,8 @@ export function createModel(graph) {
         age: ageOf(p.updated, today),
         created: text(p.created),
         ideas: arr(p.ideas).filter((i) => i && i.title).map((i) => ({ title: text(i.title), excerpt: text(i.excerpt) })),
+        tags: arr(p.tags).filter((v) => typeof v === 'string'),
+        aliases: arr(p.aliases).filter((v) => typeof v === 'string'),
         links: 0,
         records: [],
         tier: 0,

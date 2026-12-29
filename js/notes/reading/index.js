@@ -362,6 +362,8 @@ export function renderMarkdown(target, source, ctx, opts = {}) {
   // task boxes are disabled without a handler and inside embeds and previews
   for (const cb of target.querySelectorAll('input.task-cb')) {
     if (!opts.onTaskToggle) cb.disabled = true;
+    const own = [...cb.parentNode.childNodes].filter((node) => node.nodeName !== 'UL' && node.nodeName !== 'OL');
+    cb.setAttribute('aria-label', own.map((node) => node.textContent).join('').trim().slice(0, 200) || tr('Task'));
   }
   for (const a of target.querySelectorAll('a[href]')) {
     const href = a.getAttribute('href');

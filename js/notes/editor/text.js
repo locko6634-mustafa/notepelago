@@ -131,9 +131,38 @@ function yamlScalar(v) {
   return v;
 }
 
+/** Where writing starts when a note is opened: below the properties and the title, at the end of a new note. */
+export function startOffset(text) {
+  const s = String(text ?? '');
+  let pos = parseFrontmatter(s)?.bodyStart ?? 0;
+  let titled = false;
+  while (pos < s.length) {
+    const end = s.indexOf('\n', pos);
+    const line = s.slice(pos, end === -1 ? s.length : end).trim();
+    if (line && (titled || readHeading(line)?.level !== 1)) return pos;
+    if (line) titled = true;
+    if (end === -1) return s.length;
+    pos = end + 1;
+  }
+  return s.length;
+}
+
 // ---------------------------------------------------------------- task boxes
 
 const TASK_RE = /^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX\-/])\](?=\s|$)/;
+/** Adds "- [ ] title 📅 day" to the end of a note: below a list that ends it, otherwise after an empty line. */
+export function appendTask(text, title, day) {
+  const s = String(text ?? '');
+  const body = s.trimEnd();
+  const last = body.slice(body.lastIndexOf('\n') + 1);
+  const breaks = s.slice(body.length).split('\n').length - 1; // what the note already ends with stays
+  const wanted = !body ? 0 : LIST_RE.test(last) ? 1 : 2;
+  return `${s}${'\n'.repeat(Math.max(0, wanted - breaks))}${taskLine(title, day)}\n`;
+}
+
+/** One task on one line; the date is written the way Obsidian Tasks does. */
+export const taskLine = (title, day) => `- [ ] ${title.replace(/\s+/g, ' ').trim()}${day ? ` 📅 ${day}` : ''}`;
+
 const LIST_RE = /^(\s*(?:[-*+]|\d+[.)])\s+)/;
 
 /** Sets the task box on a line (0 based). Leaves the text alone when the line is not a task. */

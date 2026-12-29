@@ -1,20 +1,25 @@
 // Top left corner: search box, result list and map buttons.
 import { formatNumber, n, t } from '../../i18n/index.js';
-import { agoText } from '../model.js';
+import { agoText, shorten } from '../model.js';
 import { createSearch } from './search.js';
 import { h, wirePreview } from './parts.js';
 
 const MAX_ROWS = 30;
 const MAP_LABELS = 8;
+const TEXT_WAIT = 220;
+const TEXT_MIN = 2;
 
 /**
- * actions: openNote(id), openLog(query), newNote(), openTopics(), openSettings(), showAll(),
+ * actions: openNote(id), findText(query): Promise<{ results: [{ path, text }] }>, openLog(query), newNote(), openTopics(),
+ *          openSettings(), openHelp(), showAll(),
  *          preview(id|null), setResults(ids|null), onLayoutChange()
  */
 export function createBar(root, model, actions) {
   let search = createSearch(model);
   let options = [];          // { el, pick }
   let active = -1;
+  let text = { query: '', hits: [], done: true };     // notes that hold the words anywhere in their text
+  let textTimer = 0;
 
   const input = h('input', {
     class: 'search__input',
@@ -43,6 +48,7 @@ export function createBar(root, model, actions) {
     topics,
     all,
     button(t('Settings'), 'bar__btn--quiet', () => actions.openSettings()),
+    button(t('Help'), 'bar__btn--quiet', () => actions.openHelp()),
   ]);
   root.append(el);
 
@@ -75,6 +81,25 @@ export function createBar(root, model, actions) {
     list.append(row);
   }
 
+  /** The files are searched a moment after the last key; the rows are added when the answer is here. */
+  function searchText(query) {
+    if (text.query === query) return;
+    clearTimeout(textTimer);
+    const mine = { query, hits: [], done: query.length < TEXT_MIN || query.includes('#') };
+    text = mine;
+    if (mine.done) return;
+    textTimer = setTimeout(async () => {
+      try {
+        const { results } = await actions.findText(query);
+        mine.hits = results;
+      } catch (err) {
+        console.warn('Could not search the text of the notes:', err);
+      }
+      mine.done = true;
+      if (text === mine && isOpen() && input.value.trim() === query) render({ keep: true });
+    }, TEXT_WAIT);
+  }
+
   /** keep: a refreshed graph keeps the active row and the scroll position. */
   function render({ keep = false } = {}) {
     const query = input.value.trim();
@@ -86,6 +111,10 @@ export function createBar(root, model, actions) {
     const top = drop.scrollTop;
     const notes = search.findNotes(query);
     const records = search.findRecords(query);
+    searchText(query);
+    const listed = new Set(notes.map((hit) => hit.note));
+    const inText = text.hits.map((hit) => ({ ...hit, note: model.noteById.get(hit.path.replace(/\.md$/i, '')) }))
+      .filter((hit) => hit.note && !listed.has(hit.note));
     options = [];
     active = -1;
     list.replaceChildren();
@@ -94,6 +123,15 @@ export function createBar(root, model, actions) {
       addOption({
         title: note.title,
         detail: heading ? t('{topic}, section: {heading}', { topic, heading }) : t('{topic}, {ago}', { topic, ago: agoText(note.age) }),
+        noteId: note.id,
+        pick: () => actions.openNote(note.id),
+      });
+    }
+    for (const { note, text: line } of inText.slice(0, MAX_ROWS)) {
+      const topic = model.topicByKey.get(note.topic)?.label ?? '';
+      addOption({
+        title: note.title,
+        detail: t('{topic}, in the text: {line}', { topic, line: shorten(line, 90) }),
         noteId: note.id,
         pick: () => actions.openNote(note.id),
       });
@@ -110,19 +148,21 @@ export function createBar(root, model, actions) {
       });
     }
     list.hidden = !options.length;
-    const more = notes.length - MAX_ROWS;
-    if (!notes.length) hint.textContent = t('No matching notes. Try a shorter word or look in Topics.');
+    const found = notes.length + inText.length;
+    const more = Math.max(0, notes.length - MAX_ROWS) + Math.max(0, inText.length - MAX_ROWS);
+    if (!found && !text.done) hint.textContent = t('Searching the text of the notes');
+    else if (!found) hint.textContent = t('No matching notes. Try a shorter word or look in Topics.');
     else hint.textContent = more > 0 ? n(more, '{n} more note. Add a word to narrow the search.', '{n} more notes. Add a word to narrow the search.') : '';
     hint.hidden = !hint.textContent;
     count.textContent = model.records.length
-      ? t('Notes: {notes}. Records: {records}.', { notes: formatNumber(notes.length), records: formatNumber(records.length) })
-      : t('Notes: {notes}.', { notes: formatNumber(notes.length) });
+      ? t('Notes: {notes}. Records: {records}.', { notes: formatNumber(found), records: formatNumber(records.length) })
+      : t('Notes: {notes}.', { notes: formatNumber(found) });
     drop.hidden = false;
     box.classList.add('is-open');
     input.setAttribute('aria-expanded', 'true');
     drop.scrollTop = keep ? top : 0;
     if (before) setActive(options.findIndex((o) => o.el.dataset.note === before));
-    actions.setResults(notes.slice(0, MAP_LABELS).map((hit) => hit.note.id));
+    actions.setResults([...notes, ...inText].slice(0, MAP_LABELS).map((hit) => hit.note.id));
     actions.onLayoutChange();
   }
 
@@ -190,6 +230,7 @@ export function createBar(root, model, actions) {
     update(next) {
       model = next;
       search = createSearch(model);
+      text = { query: '', hits: [], done: true };
       syncLog();
       if (isOpen()) render({ keep: true });
     },

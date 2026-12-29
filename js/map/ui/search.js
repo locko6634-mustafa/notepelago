@@ -1,4 +1,5 @@
-// Search: title, topic, excerpt and section headings. No DOM.
+// Search: title, other names, topic, tags, section headings and excerpt. No DOM.
+// The full text is searched by the file layer; its notes are added below these.
 import { locale } from '../../i18n/index.js';
 import { fold } from '../../ui/format.js';
 
@@ -8,6 +9,8 @@ function noteEntry(note, label) {
   return {
     note,
     title: fold(note.title),
+    aliases: note.aliases.map(fold),
+    tags: note.tags.map(fold),
     topic: fold(label),
     ideas: note.ideas.map((idea) => ({ title: idea.title, text: fold(idea.title) })),
     excerpt: fold(note.excerpt),
@@ -16,10 +19,18 @@ function noteEntry(note, label) {
 
 /** Score of the most valuable field that contains the word; 0 if none does. */
 function scoreWord(entry, word) {
+  if (word.startsWith('#')) {       // a tag also finds the tags below it: #work, #work/plans
+    const tag = word.slice(1);
+    return tag && entry.tags.some((x) => x === tag || x.startsWith(`${tag}/`)) ? 50 : 0;
+  }
   const at = entry.title.indexOf(word);
   if (at === 0) return 60;
-  if (at > 0) return /[\s/_.-]/.test(entry.title[at - 1]) ? 50 : 35;
+  if (at > 0 && /[\s/_.-]/.test(entry.title[at - 1])) return 50;
+  if (entry.aliases.some((alias) => alias.includes(word))) return 45;
+  if (entry.topic.startsWith(word)) return 30;
+  if (at > 0) return 28;            // in the middle of a word: "arı" also hides in "yarın"
   if (entry.topic.includes(word)) return 25;
+  if (entry.tags.some((tag) => tag.includes(word))) return 22;
   if (entry.ideas.some((idea) => idea.text.includes(word))) return 20;
   return entry.excerpt.includes(word) ? 10 : 0;
 }

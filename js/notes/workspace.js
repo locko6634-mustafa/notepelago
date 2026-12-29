@@ -522,6 +522,17 @@ export async function createWorkspace(host, hooks) {
     return path;
   };
 
+  /** A link to a note that does not exist was followed on the map. */
+  ws.offerNote = async (target) => {
+    if (index.resolveLink(target, '')) return ws.openNote(target);
+    const ok = await confirmDialog({
+      title: t('This note does not exist yet'),
+      message: t('“{name}” is linked, but there is no such note. Create it?', { name: target }),
+      okText: t('Create'),
+    });
+    return ok ? ws.openNote(target, { createIfMissing: true, newTab: true }) : ws.close();
+  };
+
   async function createFromLink(link) {
     const clean = stripMd(link.trim());
     const folder = settings.values.newNoteFolder || '';

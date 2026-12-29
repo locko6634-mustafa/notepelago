@@ -22,10 +22,32 @@ function obsidianVaults(configFile) {
   }
 }
 
+const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) ?? {}; } catch { return {}; } };
+const vaultFolder = (v) => (typeof v === 'string' && v.trim() && !v.includes('..') ? v.trim().replace(/^\/+|\/+$/g, '') : undefined);
+// Obsidian writes dates with every token of Moment.js; other formats than these would give wrong file names.
+const DAY_FORMAT = /^(?:YYYY|MM|DD|[\d .,_-])+$/;
+
+/** Daily notes, templates and new note folder that an Obsidian vault already uses. Its settings are only read. */
+function obsidianDefaults(root) {
+  const read = (name) => readJson(path.join(root, '.obsidian', name));
+  const daily = read('daily-notes.json');
+  const app = read('app.json');
+  const template = vaultFolder(daily.template);
+  const format = typeof daily.format === 'string' ? daily.format.trim() : '';
+  const values = {
+    dailyFolder: vaultFolder(daily.folder),
+    dailyFormat: format.includes('YYYY') && DAY_FORMAT.test(format) ? format : undefined,
+    dailyTemplate: template && (/\.md$/i.test(template) ? template : `${template}.md`),
+    templatesFolder: vaultFolder(read('templates.json').folder),
+    newNoteFolder: app.newFileLocation === 'folder' ? vaultFolder(app.newFileFolderPath) : undefined,
+  };
+  return Object.fromEntries(Object.entries(values).filter(([, v]) => v));
+}
+
 /** The app keeps its own files out of the notes, so neither may contain the other. */
 function overlaps(a, b) {
   const inside = (x, y) => { const r = path.relative(x, y); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
   return inside(a, b) || inside(b, a);
 }
 
-module.exports = { isDir, expandHome, folderId, obsidianVaults, overlaps };
+module.exports = { isDir, expandHome, folderId, obsidianDefaults, obsidianVaults, overlaps };

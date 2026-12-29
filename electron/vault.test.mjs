@@ -315,6 +315,16 @@ test('search: Turkish letter case (İ/i, I/ı)', async () => {
   assert.equal(lim.results.reduce((n, x) => n + x.matches.length, 0), 3);
 });
 
+test('find: every word somewhere in the note, accents and Turkish letters folded', async () => {
+  const r = await vault.find('KAPI istanbul');
+  assert.deepEqual(r.results, [{ path: 'search.md', line: 3, text: 'kapı Kapı' }]);
+  assert.equal((await vault.find('kapi nowhere-at-all')).results.length, 0);
+  assert.equal((await vault.find('   ')).code, 'invalid');
+  assert.equal((await vault.find('a', { limit: 1 })).truncated, true);
+  const [first, second] = await Promise.all([vault.find('kapi'), vault.find('ilik')]);
+  assert.deepEqual([first.cancelled, second.results.map((x) => x.path)], [true, ['search.md']]);
+});
+
 test('trash: uses the injected function, keeps a recovery version first', async () => {
   await vault.create('to-delete.md', 'content to delete\n');
   const t = await vault.trash('to-delete.md');

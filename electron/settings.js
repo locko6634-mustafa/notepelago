@@ -1,10 +1,12 @@
 'use strict';
 // settings.json in the profile folder. The renderer may only change the keys listed here;
 // vaultPath and mapRules decide what the main process reads and writes, so a page can never set them.
+// Tabs, bookmarks and folder names belong to one notes folder and are kept per folder, under `folders`.
 const fs = require('node:fs');
 const path = require('node:path');
 
-const MAX_BYTES = 256 * 1024;
+const MAX_BYTES = 1024 * 1024;
+const MAX_FOLDERS = 30;
 
 const flag = (v) => typeof v === 'boolean';
 const text = (max) => (v) => typeof v === 'string' && v.length <= max;
@@ -50,6 +52,13 @@ const RENDERER_KEYS = {
   spellcheck: flag,
 };
 
+const FOLDER_KEYS = new Set(['workspace', 'bookmarks', 'dailyFolder', 'dailyFormat', 'dailyTemplate', 'templatesFolder', 'newNoteFolder']);
+
+const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+/** A value of the wrong type falls back to its default. */
+const valid = (values) => Object.fromEntries(Object.entries(values)
+  .filter(([key, value]) => !Object.hasOwn(RENDERER_KEYS, key) || RENDERER_KEYS[key](value)));
+
 function allowed(patch) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return 'Expected an object';
   for (const [key, value] of Object.entries(patch)) {
@@ -61,14 +70,18 @@ function allowed(patch) {
 
 function createSettings(file) {
   let cache = null;
+  let folder = '';        // id of the open notes folder
+  let defaults = {};      // what the folder itself says, used until the user chooses something else
 
   function load() {
     if (cache) return cache;
     try {
       const v = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\ufeff/, ''));
-      // A value of the wrong type falls back to its default.
-      cache = v && typeof v === 'object' && !Array.isArray(v)
-        ? Object.fromEntries(Object.entries(v).filter(([key, value]) => !Object.hasOwn(RENDERER_KEYS, key) || RENDERER_KEYS[key](value))) : {};
+      cache = isObject(v) ? valid(v) : {};
+      if (Object.hasOwn(cache, 'folders')) {
+        cache.folders = isObject(cache.folders)
+          ? Object.fromEntries(Object.entries(cache.folders).filter(([, one]) => isObject(one)).map(([id, one]) => [id, valid(one)])) : {};
+      }
     } catch (err) {
       // A damaged file is kept aside so hand written rules are not lost.
       if (err.code !== 'ENOENT') try { fs.renameSync(file, `${file}.${Date.now()}.broken`); } catch { /* read-only profile */ }
@@ -77,15 +90,33 @@ function createSettings(file) {
     return cache;
   }
 
-  const get = () => ({ ok: true, ...structuredClone(load()) });
+  /** Values as the page sees them: those of the open folder lie over the common ones. */
+  function get() {
+    const { folders, ...common } = load();
+    return { ok: true, ...structuredClone({ ...common, ...defaults, ...(folder ? folders?.[folder] : null) }) };
+  }
 
   /** Shallow merge; a null value removes the key. */
   function set(patch) {
     const next = { ...load() };
+    const { [folder]: mine = {}, ...others } = next.folders ?? {};
+    const own = { ...mine };
     for (const [k, v] of Object.entries(patch)) {
-      if (v === null) delete next[k]; else next[k] = v;
+      const target = folder && FOLDER_KEYS.has(k) ? own : next;
+      if (v === null) delete target[k]; else target[k] = v;
     }
-    const json = JSON.stringify(next, null, 2);
+    // The open folder is written last, so the first ones are those not used for the longest time.
+    const rest = Object.entries(others).slice(folder ? 1 - MAX_FOLDERS : -MAX_FOLDERS);
+    const write = () => {
+      const all = folder && Object.keys(own).length ? [...rest, [folder, own]] : rest;
+      if (all.length) next.folders = Object.fromEntries(all); else delete next.folders;
+      return JSON.stringify(next, null, 2);
+    };
+    let json = write();
+    while (Buffer.byteLength(json) > MAX_BYTES && rest.length) {
+      rest.shift();
+      json = write();
+    }
     if (Buffer.byteLength(json) > MAX_BYTES) return { ok: false, code: 'invalid', message: 'Settings are too large' };
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -102,6 +133,16 @@ function createSettings(file) {
   return {
     get,
     set,
+    /** Another notes folder is open. Values that version 1.0 saved without a folder go to the first one that opens. */
+    useFolder(id, fromFolder = {}) {
+      folder = id;
+      defaults = valid(fromFolder);
+      const values = load();
+      const old = Object.keys(values).filter((key) => FOLDER_KEYS.has(key));
+      if (!old.length) return;
+      cache = Object.fromEntries(Object.entries(values).filter(([key]) => !FOLDER_KEYS.has(key)));
+      cache.folders = { ...values.folders, [id]: { ...Object.fromEntries(old.map((key) => [key, values[key]])), ...values.folders?.[id] } };
+    },
     /** The only way in for the renderer. */
     setFromRenderer(patch) {
       const problem = allowed(patch);

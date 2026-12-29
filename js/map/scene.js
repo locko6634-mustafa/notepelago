@@ -516,15 +516,17 @@ export function createScene(container, callbacks = {}) {
   });
   const KEYS = {
     ArrowLeft: () => view.turn(-0.18, 0), ArrowRight: () => view.turn(0.18, 0), ArrowUp: () => view.turn(0, 0.1), ArrowDown: () => view.turn(0, -0.1),
+    'Shift+ArrowLeft': () => view.pan(90, 0), 'Shift+ArrowRight': () => view.pan(-90, 0), 'Shift+ArrowUp': () => view.pan(0, 90), 'Shift+ArrowDown': () => view.pan(0, -90),
     '+': () => view.zoom(0.8), '=': () => view.zoom(0.8), '-': () => view.zoom(1.25),
   };
   const onKey = (e) => {
     if (!st.active || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
     const t = e.target;
     if (t !== document.body && t !== canvas && !(t instanceof Element && t.closest('.map-labels'))) return;
-    if (!KEYS[e.key]) return;
+    const move = KEYS[e.shiftKey && e.key.startsWith('Arrow') ? `Shift+${e.key}` : e.key];
+    if (!move) return;
     e.preventDefault();
-    KEYS[e.key]();
+    move();
     touched();
   };
   const onFocus = () => { st.focused = true; wake(); };

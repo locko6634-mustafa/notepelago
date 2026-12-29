@@ -1,11 +1,10 @@
 // Extracts index data from a Markdown note: properties, title, aliases, tags, links, headings.
-import { heading } from '../../graph/markdown.js';
+import { heading, tagsInLine } from '../../graph/markdown.js';
 import { noteName } from './util.js';
 
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
 const WIKILINK = /(!?)\[\[([^[\]\n]+?)\]\]/g;
 const MDLINK = /(!?)\[([^\]\n]{0,1000})\]\(<?([^)\s>]{1,2000}?)>?(?:\s+"[^"]{0,1000}")?\)/g;
-const TAG = /(^|[\s(,;])#([\p{L}\p{N}_\-/]+)/gu;
 const INLINE_CODE = /`[^`\n]*`/g;
 const LINE_TEXT_MAX = 240;
 
@@ -161,13 +160,7 @@ export function parseNote(path, content) {
         });
       }
     }
-    if (line.includes('#') && !hm) {
-      TAG.lastIndex = 0;
-      while ((m = TAG.exec(line))) {
-        const tag = m[2].replace(/[/-]+$/, '');
-        if (tag && /[^\d/]/u.test(tag)) tags.add(tag);
-      }
-    }
+    if (!hm) for (const tag of tagsInLine(line)) tags.add(tag);
   }
 
   const fmTitle = typeof fm.title === 'string' ? fm.title.trim() : '';

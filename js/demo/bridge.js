@@ -3,6 +3,7 @@
 import { buildGraph } from '../graph/build.js';
 import { localDay } from '../graph/markdown.js';
 import { getLanguage } from '../i18n/index.js';
+import { fold } from '../ui/format.js';
 import { basename, dirname, extname, noteName, stripMd } from '../notes/core/util.js';
 
 const SETTINGS_KEY = 'notepelago:demo-settings';
@@ -237,6 +238,18 @@ export function createDemoBridge(samples) {
         }
       }
       return ok({ results, truncated });
+    },
+    async find(query) {
+      const words = fold(query).split(/\s+/).filter(Boolean);
+      if (!words.length) return fail('invalid', 'Empty search text');
+      const results = [];
+      for (const [path, f] of files) {
+        if (!path.endsWith('.md') || !words.every((w) => fold(f.content).includes(w))) continue;
+        const lines = f.content.split('\n');
+        const line = lines.findIndex((l) => fold(l).includes(words[0]));
+        results.push({ path, line: line + 1, text: (lines[line] ?? '').trim() });
+      }
+      return ok({ results, truncated: false });
     },
     async keep(p, content) {
       snapshot(p, true, { content: String(content) });

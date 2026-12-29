@@ -8,7 +8,7 @@ const { Worker } = require('node:worker_threads');
 const { t, getLanguage, setLanguage } = require('../js/i18n/index.js');
 const { normalizeRules } = require('../js/graph/rules.js');
 const { createCloseGuard } = require('./close-guard');
-const { expandHome, folderId, isDir, obsidianVaults, overlaps } = require('./folders');
+const { expandHome, folderId, isDir, obsidianDefaults, obsidianVaults, overlaps } = require('./folders');
 const { registerIpc } = require('./ipc');
 const { createLayoutStore } = require('./layout-store');
 const { ORIGIN, createHandler, isAppPage } = require('./protocol');
@@ -179,6 +179,7 @@ function openFolder(root) {
     readOnly: normalizeRules(settings.get().mapRules).readOnly,
     trash: (abs) => shell.trashItem(abs),
   });
+  settings.useFolder(folderId(root), obsidianDefaults(root));
   current?.vault.close();
   clearTimeout(quietTimer);
   current = { root, vault, layout: createLayoutStore(inProfile('layout.json'), root), graph: graphFile(root) };
@@ -308,6 +309,21 @@ function hardenContents(contents) {
   contents.on('will-frame-navigate', (event) => { if (!event.isMainFrame) event.preventDefault(); });
   contents.on('will-redirect', (event, url) => { if (!isAppPage(url)) event.preventDefault(); });
   contents.on('will-attach-webview', (event) => event.preventDefault());
+  contents.on('context-menu', (_event, params) => showTextMenu(contents, params));
+}
+
+/** Right click in text: spelling, cut, copy and paste. The page's own menus come first and stop this event. */
+function showTextMenu(contents, { isEditable, selectionText, editFlags, misspelledWord, dictionarySuggestions }) {
+  const items = [];
+  if (isEditable && misspelledWord) {
+    for (const word of dictionarySuggestions.slice(0, 5)) items.push({ label: word, click: () => contents.replaceMisspelling(word) });
+    if (!dictionarySuggestions.length) items.push({ label: t('No suggestions'), enabled: false });
+    items.push({ label: t('Add to dictionary'), click: () => contents.session.addWordToSpellCheckerDictionary(misspelledWord) }, { type: 'separator' });
+  }
+  if (isEditable) items.push({ role: 'cut', label: t('Cut'), enabled: editFlags.canCut });
+  if (isEditable || selectionText.trim()) items.push({ role: 'copy', label: t('Copy'), enabled: editFlags.canCopy });
+  if (isEditable) items.push({ role: 'paste', label: t('Paste'), enabled: editFlags.canPaste }, { type: 'separator' }, { role: 'selectAll', label: t('Select all') });
+  if (items.length && win) Menu.buildFromTemplate(items).popup({ window: win });
 }
 
 function applySpellcheck(values) {
@@ -355,6 +371,11 @@ function buildMenu() {
       submenu: [
         { label: t('Scan the folder again'), accelerator: 'CmdOrCtrl+R', click: () => buildGraph() },
         { label: t('Reload the window'), accelerator: 'CmdOrCtrl+Shift+R', click: () => reloadUi() },
+        { type: 'separator' },
+        { role: 'zoomIn', label: t('Zoom in'), accelerator: 'CmdOrCtrl+=' },
+        { role: 'zoomIn', label: t('Zoom in'), accelerator: 'CmdOrCtrl+Plus', visible: false, acceleratorWorksWhenHidden: true },
+        { role: 'zoomOut', label: t('Zoom out'), accelerator: 'CmdOrCtrl+-' },
+        { role: 'resetZoom', label: t('Normal size'), accelerator: 'CmdOrCtrl+0' },
         { type: 'separator' },
         { label: t('Full screen'), accelerator: 'F11', click: () => win?.setFullScreen(!win.isFullScreen()) },
         { role: 'minimize', label: t('Minimise') },

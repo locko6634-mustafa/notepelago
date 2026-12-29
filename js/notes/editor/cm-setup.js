@@ -4,6 +4,7 @@
 import {
   state as S, view as V, commands as C, language as L, search as SR, autocomplete as AC, markdown as MD, highlight as H,
 } from '../../../vendor/cm.js';
+import { localDay } from '../../graph/markdown.js';
 import { t } from '../../i18n/index.js';
 import { cycleTaskLine, extractOutline, fuzzyFilter, fuzzyScore, decodeContent } from './text.js';
 
@@ -501,6 +502,23 @@ export function toggleTask(view) {
   if (!changes.length) return false;
   const cs = view.state.changes(changes);
   view.dispatch({ changes: cs, selection: view.state.selection.map(cs, 1), userEvent: 'input.task', scrollIntoView: true });
+  return true;
+}
+
+/** A new line below the cursor with a box and tomorrow's date; the cursor waits where the text goes. */
+export function insertDatedTask(view) {
+  if (view.state.readOnly) return false;
+  const day = new Date();
+  day.setDate(day.getDate() + 1);
+  const line = view.state.doc.lineAt(view.state.selection.main.head);
+  const indent = /^\s*/.exec(line.text)[0];
+  const before = line.text.trim() ? `${view.state.lineBreak}${indent}- [ ] ` : '- [ ] ';
+  view.dispatch({
+    changes: { from: line.to, insert: `${before} 📅 ${localDay(day)}` },
+    selection: { anchor: line.to + before.length },
+    userEvent: 'input.task',
+    scrollIntoView: true,
+  });
   return true;
 }
 

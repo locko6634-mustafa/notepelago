@@ -8,12 +8,12 @@ import { errorText } from '../core/util.js';
 import {
   S, V, C, L, SR, AC,
   markdownLanguage, highlightStyle, lineDecorations, indentFold, completionSources,
-  toggleWrap, insertLink, toggleTask, openReplace, editorPhrases, foldGutterExt,
+  toggleWrap, insertLink, insertDatedTask, toggleTask, openReplace, editorPhrases, foldGutterExt,
 } from './cm-setup.js';
 import { createDocSession } from './doc-session.js';
 import {
   encodeContent, extractOutline, countWords, countChars, linkAt, setTaskAtLine, normHeading,
-  detectIndentUnit, diffRange,
+  detectIndentUnit, diffRange, startOffset,
 } from './text.js';
 
 const External = S.Annotation.define();
@@ -57,6 +57,7 @@ function registerCommands(ctx) {
     ['editor.code', t('Inline code'), '', (v) => v._cmd(toggleWrap('`'))],
     ['editor.link', t('Insert link'), 'Ctrl+K', (v) => v._cmd(insertLink)],
     ['editor.toggle-task', t('Toggle task box'), 'Ctrl+Enter', (v) => v._cmd(toggleTask)],
+    ['editor.dated-task', t('Add a task with a date'), '', (v) => v._cmd(insertDatedTask)],
     ['editor.find', t('Find in this note'), 'Ctrl+F', (v) => v._cmd(SR.openSearchPanel)],
     ['editor.replace', t('Find and replace'), 'Ctrl+H', (v) => v._cmd(openReplace)],
     ['editor.fold-all', t('Fold all'), '', (v) => v._cmd(L.foldAll)],
@@ -141,6 +142,7 @@ export function createNoteView(container, ctx) {
     V.EditorView.contentAttributes.of({
       spellcheck: settings().spellcheck ? 'true' : 'false',
       lang: getLanguage(),
+      'aria-label': t('Text of the note'),
       autocorrect: 'off',
       autocapitalize: 'off',
     });
@@ -348,6 +350,7 @@ export function createNoteView(container, ctx) {
     if (st.format.eol === 'mixed') {
       showStrip('eol', { tone: 'info', text: t('This file has mixed line endings. They are kept as they are.'), actions: [{ label: t('OK'), run: () => hideStrip('eol') }] });
     }
+    if (isMarkdown) cm.dispatch({ selection: { anchor: startOffset(docText()) } });
     afterLoad();
     if (opts.heading != null) scrollToHeading(opts.heading);
     else if (opts.line != null) scrollToHeading(Number(opts.line));
@@ -840,8 +843,10 @@ export function createNoteView(container, ctx) {
   function setMode(m) {
     if (!MODES.includes(m) || destroyed) return;
     const prev = mode;
+    const focused = body.contains(document.activeElement);
     mode = m;
     body.dataset.mode = m;
+    if (focused) view.focus(); // the pane that had it may be gone
     if (m === 'source') {
       cancelReading();
       if (prev !== 'source') queueMicrotask(() => cm.requestMeasure());

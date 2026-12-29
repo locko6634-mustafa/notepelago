@@ -572,6 +572,17 @@ body:has(.is-reading) .plain-map { padding: 140px calc(var(--note-w) - 60px) 40p
 .setting__value { grid-column: 1; margin: 0; overflow-wrap: anywhere; color: var(--ink-soft); }
 .setting .btn { grid-area: 1 / 2 / span 2; }
 
+/* help */
+.help__part { margin: 22px 0 6px; font: 400 var(--title-s)/1.2 var(--font-title); }
+.help__part:first-child { margin-top: 0; }
+.help__marks,
+.help__keys { margin: 0; }
+.help__marks > div,
+.help__keys > div { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 0 16px; padding: 5px 0; }
+.sheet :is(dt, dd) { margin: 0; }
+.help__marks dd { color: var(--ink-soft); }
+.help__keys kbd { font: inherit; white-space: nowrap; }
+
 /* topics */
 .topics { margin: 0; padding: 0; list-style: none; }
 .plain-map > .topics { margin-top: 20px; }
@@ -623,6 +634,11 @@ body:has(.is-reading) .plain-map { padding: 140px calc(var(--note-w) - 60px) 40p
   .map-app .note__title:not(.is-long) { font-size: 34px; }
 }
 
+/* beside an open note there is one line of buttons; F1 still opens the help */
+@media (max-width: 1500px) {
+  .is-reading .bar__btn--quiet { display: none; }
+}
+
 /* tasks give way when the result list would cover them */
 @media (max-height: 880px), (max-width: 760px) {
   .ui:has(.search.is-open) .tasks { visibility: hidden; }
@@ -665,6 +681,8 @@ body:has(.is-reading) .plain-map { padding: 140px calc(var(--note-w) - 60px) 40p
   .note__top { padding: 8px 20px; }
   .note__scroll { padding: 6px 20px max(30px, env(safe-area-inset-bottom)); }
   .rows--pair { grid-template-columns: 1fr; }
+  .help__marks > div { grid-template-columns: 1fr; }
+  .help__keys > div { grid-template-columns: 140px minmax(0, 1fr); }
   .sheet__head { padding: 16px 18px 8px; }
   .sheet__tools { padding: 4px 18px 8px; }
   .sheet__body { padding: 4px 18px 18px; }

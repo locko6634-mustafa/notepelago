@@ -44,6 +44,9 @@ function globToRegex(glob) {
   return new RegExp(`^${re}$`);
 }
 
+/** Folds case and accents like the search box of the map does; the length can change. */
+const foldText = (s) => s.toLowerCase().replace(/ı/g, 'i').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
 // Case folding that keeps the length, so positions match the original text.
 // The Turkish letters İ/I/ı/i all become 'i': "İstanbul" matches "istanbul", "ILIK" matches "ılık".
 function foldCase(s) {
@@ -727,6 +730,32 @@ function createVault(opts) {
     return { results, truncated };
   }
 
+  let findRun = 0;
+  /** Notes whose text holds every word, with the line of the first one. A newer call ends an older one. */
+  async function find(query, o = {}) {
+    const mine = ++findRun;
+    const words = typeof query === 'string' ? [...new Set(foldText(query).split(/\s+/).filter(Boolean))].slice(0, 12) : [];
+    if (!words.length) fail('invalid', 'Empty search text');
+    const limit = Math.max(1, Math.min(2000, Number(o?.limit) || 500));
+    const results = [];
+    let lastYield = Date.now();
+    for (const f of (await walk(root, '')).filter((x) => x.type === 'file' && extOf(x.path) === 'md')) {
+      if (Date.now() - lastYield > 30) { await new Promise((r) => setImmediate(r)); lastYield = Date.now(); }
+      if (mine !== findRun) return { results: [], cancelled: true };
+      const st = await stat(f.abs).catch(() => null);
+      if (!st || st.size > MAX_READ) continue;
+      const text = await readFile(f.abs, 'utf8').catch(() => null);
+      if (text == null) continue;
+      const folded = foldText(text);
+      if (!words.every((w) => folded.includes(w))) continue;
+      const lines = text.split(/\r?\n/);
+      const line = lines.findIndex((l) => foldText(l).includes(words[0]));
+      results.push({ path: f.path, line: line + 1, text: (lines[line] ?? '').trim().slice(0, 300) });
+      if (results.length >= limit) return { results, truncated: true };
+    }
+    return { results, truncated: false };
+  }
+
   /** Keeps text that could not be saved as a version of the file, so that file recovery lists it. */
   async function keep(rel, content) {
     const p = await resolve(rel);
@@ -880,6 +909,7 @@ function createVault(opts) {
     duplicate: wrap(duplicate),
     trash: wrap(trash),
     search: wrap(search),
+    find: wrap(find),
     keep: wrap(keep),
     history: wrap(history),
     readVersion: wrap(readVersion),
