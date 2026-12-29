@@ -1,0 +1,77 @@
+name: Release check
+on:
+  push:
+    branches: [release-1.1.0]
+permissions:
+  contents: read
+env:
+  RELEASE: 5e5a47b0c4b994eed27849ca11fc1c812c651ef2
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, ref: '${{ env.RELEASE }}' }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24.18.0 }
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist -- --publish never
+      - run: Get-FileHash dist\Notepelago-Setup-1.1.0.exe | Format-List
+      - uses: actions/upload-artifact@v4
+        with: { name: installer, path: dist/Notepelago-Setup-1.1.0.exe, compression-level: 0 }
+  clean:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24.18.0 }
+      - uses: actions/download-artifact@v4
+        with: { name: installer, path: setup }
+      - name: Setup wizard on a machine without the app
+        run: ./release-check/wizard.ps1 -Setup (Resolve-Path setup/Notepelago-Setup-1.1.0.exe) -Shots shots
+      - run: ./release-check/started.ps1 -Shots shots
+      - run: ./release-check/check.ps1 -Version 1.1.0
+      - run: Remove-Item -Recurse -Force "$env:APPDATA\notepelago"
+      - run: node release-check/drive.mjs clean shots
+      - run: npm run test:app -- --app "$env:LOCALAPPDATA\Programs\Notepelago\Notepelago.exe"
+      - name: Uninstall
+        run: |
+          Start-Process "$env:LOCALAPPDATA\Programs\Notepelago\Uninstall Notepelago.exe" -ArgumentList '/S' -Wait
+          Start-Sleep 8
+          ./release-check/check.ps1 -Gone
+          if (-not (Test-Path "$env:APPDATA\notepelago\sample-notes\Self made.md")) { throw 'notes are gone' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots-clean, path: shots }
+  upgrade:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24.18.0 }
+      - uses: actions/download-artifact@v4
+        with: { name: installer, path: setup }
+      - name: Install the published 1.0.0
+        run: |
+          Invoke-WebRequest https://github.com/locko6634-mustafa/notepelago/releases/download/v1.0.0/Notepelago-Setup-1.0.0.exe -OutFile setup/old.exe
+          if ((Get-FileHash setup/old.exe).Hash -ne '6214d14a4fc3eeeb91fa787a6cd0213335a348cecb07f75c571df7e8d5c7513e') { throw 'wrong file' }
+          Start-Process (Resolve-Path setup/old.exe) -ArgumentList '/S' -Wait
+          ./release-check/check.ps1 -Version 1.0.0
+      - run: node release-check/drive.mjs before shots
+      - run: node release-check/drive.mjs leave-open shots
+      - name: Setup wizard while 1.0.0 is open
+        run: ./release-check/wizard.ps1 -Setup (Resolve-Path setup/Notepelago-Setup-1.1.0.exe) -Shots shots
+      - run: ./release-check/started.ps1 -Shots shots
+      - run: ./release-check/check.ps1 -Version 1.1.0
+      - run: node release-check/drive.mjs after shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots-upgrade, path: shots }
