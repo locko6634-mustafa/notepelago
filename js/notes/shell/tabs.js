@@ -257,7 +257,7 @@ export function createTabs({ strip, panes, ws }) {
         res = false;
       }
       if (res === null || seq !== tab.loadSeq) return null;
-      if (res === false && !fresh) return false; // the view kept its old document
+      if (res === false && !fresh && view.path !== path) return false; // the view kept its old document
       tab.path = path;
       tab.kind = kind;
       tab.dirty = Boolean(view.isDirty?.());
@@ -379,7 +379,7 @@ export function createTabs({ strip, panes, ws }) {
       const existing = tabs.find((x) => x.path === path);
       if (existing && !opts.newTab) {
         show(existing);
-        if (!existing.view && existing.kind === 'note') await load(existing, path, opts);
+        if (existing.kind === 'note' && (!existing.view || existing.view.unread)) await load(existing, path, opts);
         else if (opts.heading) existing.view?.scrollToHeading(opts.heading);
         else if (opts.line) existing.view?.scrollToHeading(toZero(opts.line));
         ws.onActiveChanged(existing);

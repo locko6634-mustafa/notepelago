@@ -353,4 +353,9 @@ export const notes = {
   'Add a task with a date': 'Tarihli iş ekle',
   'This note does not exist yet': 'Bu not henüz yok',
   '“{name}” is linked, but there is no such note. Create it?': '“{name}” bağlantısının notu yok. Oluşturulsun mu?',
+  'File recovery: deleted and lost notes': 'Dosya kurtarma: silinen ve kaybolan notlar',
+  'No deleted note has a saved version.': 'Silinen notların kayıtlı sürümü yok.',
+  'Deleted and lost notes': 'Silinen ve kaybolan notlar',
+  'Which note should come back?': 'Hangi not geri gelsin?',
+  'This took too long and was stopped.': 'Bu işlem çok uzun sürdüğü için durduruldu.',
 };

@@ -1,5 +1,6 @@
 // In-memory index of the notes folder: file tree, note data, link resolution, backlinks, tags.
 // Built in slices; after a change only the affected files are read again.
+import { createLinkIndex, linkKey } from '../../graph/links.js';
 import { parseNote } from './parse.js';
 import {
   basename, createBudget, createEmitter, dirname, globToRegExp, isMd, joinPath, noteName, stripMd, unwrap,
@@ -19,8 +20,7 @@ export function createVaultIndex(bridge) {
   const entries = new Map();
   /** @type {Map<string, ReturnType<typeof parseNote> & { mtime:number }>} */
   const notes = new Map();
-  const lowerPath = new Map(); // lower case path (with extension) → path
-  const byName = new Map(); // lower case name (notes without .md) → Set<path>
+  const links = createLinkIndex(); // which file a link opens
   let readOnlyRes = [];
   let info = { root: '', name: '', readOnlyGlobs: [] };
   let ready = false;
@@ -29,15 +29,9 @@ export function createVaultIndex(bridge) {
   const stats = { buildMs: 0, files: 0, notes: 0 };
   const roFiles = new Set(); // read only because of file permissions (read → readOnly:true)
 
-  const nameKey = (p) => (isMd(p) ? noteName(p) : basename(p)).toLowerCase();
-
   function addEntry(e) {
     entries.set(e.path, e);
-    if (e.type !== 'file') return;
-    lowerPath.set(e.path.toLowerCase(), e.path);
-    const k = nameKey(e.path);
-    if (!byName.has(k)) byName.set(k, new Set());
-    byName.get(k).add(e.path);
+    if (e.type === 'file') links.add(e.path);
   }
 
   function removeEntry(path) {
@@ -46,13 +40,7 @@ export function createVaultIndex(bridge) {
     entries.delete(path);
     notes.delete(path);
     roFiles.delete(path);
-    if (e.type !== 'file') return;
-    lowerPath.delete(path.toLowerCase());
-    const set = byName.get(nameKey(path));
-    if (set) {
-      set.delete(path);
-      if (!set.size) byName.delete(nameKey(path));
-    }
+    if (e.type === 'file') links.remove(path);
   }
 
   async function readNote(path) {
@@ -186,58 +174,19 @@ export function createVaultIndex(bridge) {
     if (!t) return null;
     const key = `${t}\u0000${dirname(fromPath)}`;
     if (resolveCache.has(key)) return resolveCache.get(key);
-    const result = resolveUncached(t, fromPath);
+    const result = links.resolve(t, fromPath);
     resolveCache.set(key, result);
     return result;
-  }
-
-  function resolveUncached(t, fromPath) {
-    const lower = t.toLowerCase();
-    const hasExt = /\.[a-z0-9]{1,8}$/i.test(t) && !/\.md$/i.test(t) && lowerPath.has(lower);
-    const candidates = hasExt ? [lower] : [`${lower}.md`, lower];
-    // 1) Full path from the root folder
-    for (const c of candidates) if (lowerPath.has(c)) return lowerPath.get(c);
-    // 2) Relative to the folder of the current note (including ./ and ../)
-    const fromDir = dirname(fromPath);
-    if (fromDir || t.startsWith('.')) {
-      const parts = (fromDir ? fromDir.split('/') : []);
-      for (const seg of t.split('/')) {
-        if (seg === '..') parts.pop();
-        else if (seg !== '.') parts.push(seg);
-      }
-      const rel = parts.join('/').toLowerCase();
-      for (const c of hasExt ? [rel] : [`${rel}.md`, rel]) if (lowerPath.has(c)) return lowerPath.get(c);
-    }
-    // 3) Shortest unique match by name (and path suffix)
-    const name = basename(t).replace(/\.md$/i, '').toLowerCase();
-    const set = byName.get(hasExt ? basename(lower) : name) || byName.get(basename(lower));
-    if (!set || !set.size) return null;
-    let list = [...set];
-    if (t.includes('/')) {
-      const suffix = `/${lower.replace(/\.md$/i, '')}`;
-      list = list.filter((p) => `/${stripMd(p).toLowerCase()}`.endsWith(suffix) || `/${p.toLowerCase()}`.endsWith(suffix));
-      if (!list.length) return null;
-    }
-    if (list.length === 1) return list[0];
-    const same = list.find((p) => dirname(p) === fromDir);
-    if (same) return same;
-    list.sort((a, b) => a.length - b.length || a.localeCompare(b));
-    return list[0];
   }
 
   /** Shortest unique name to write inside `[[…]]`. */
   function linkTextFor(path, fromPath = '') {
     const md = isMd(path);
     const base = md ? stripMd(path) : path;
-    const set = byName.get(nameKey(path));
-    if (!set || set.size <= 1) return md ? noteName(path) : basename(path);
     const parts = base.split('/');
-    for (let n = 2; n <= parts.length; n += 1) {
-      const suffix = parts.slice(-n).join('/');
-      if (resolveLink(suffix, fromPath) === path) {
-        const clash = [...set].filter((p) => (isMd(p) ? stripMd(p) : p).toLowerCase().endsWith(suffix.toLowerCase()));
-        if (clash.length === 1) return suffix;
-      }
+    for (let n = 1; n < parts.length; n += 1) {
+      const text = parts.slice(-n).join('/');
+      if (links.matches(text).length === 1 && resolveLink(text, fromPath) === path) return text;
     }
     return base;
   }
@@ -314,7 +263,7 @@ export function createVaultIndex(bridge) {
     const suffix = ext ? `.${ext}` : '';
     let candidate = joinPath(dir, `${stem}${suffix}`);
     let n = 1;
-    while (lowerPath.has(candidate.toLowerCase()) || entries.has(candidate)) {
+    while (links.byPath.has(linkKey(candidate)) || entries.has(candidate)) {
       candidate = joinPath(dir, `${stem} ${n}${suffix}`);
       n += 1;
     }
@@ -337,7 +286,7 @@ export function createVaultIndex(bridge) {
     readNote,
     exists: (p) => entries.has(p),
     isDir: (p) => entries.get(p)?.type === 'dir',
-    findPath: (p) => lowerPath.get(String(p).toLowerCase()) || (entries.has(p) ? p : null),
+    findPath: (p) => links.byPath.get(linkKey(String(p))) || (entries.has(p) ? p : null),
     resolveLink,
     linkTextFor,
     backlinks,

@@ -1,6 +1,7 @@
 // window.notepelago for the browser demo: the same interface as the desktop preload, with the notes in memory.
 // The map is built by the same js/graph code as in the app and follows every edit.
 import { buildGraph } from '../graph/build.js';
+import { createLinkRewriter } from '../graph/links.js';
 import { localDay } from '../graph/markdown.js';
 import { getLanguage } from '../i18n/index.js';
 import { fold } from '../ui/format.js';
@@ -65,27 +66,6 @@ export function createDemoBridge(samples) {
     history.set(p, list);
   };
 
-  const linkReplace = (oldPath, newPath) => {
-    const updated = [];
-    const oldNoExt = stripMd(oldPath);
-    const oldName = noteName(oldPath);
-    const newName = noteName(newPath);
-    const newUnique = [...files.keys()].filter((k) => noteName(k).toLowerCase() === newName.toLowerCase()).length <= 1;
-    const repl = newUnique ? newName : stripMd(newPath);
-    const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const re = new RegExp(`(!?)\\[\\[(${esc(oldNoExt)}|${esc(oldName)})(\\.md)?([#|][^\\]]*)?\\]\\]`, 'gi');
-    for (const [p, f] of files) {
-      if (!p.endsWith('.md')) continue;
-      const next = f.content.replace(re, (_m, bang, _t, _ext, rest) => `${bang}[[${repl}${rest || ''}]]`);
-      if (next !== f.content) {
-        snapshot(p);
-        files.set(p, { content: next, mtime: Date.now() });
-        updated.push(p);
-      }
-    }
-    return updated;
-  };
-
   const vault = {
     async info() {
       return ok({ root: '', name: 'Sample notes', readOnlyGlobs: [] });
@@ -135,13 +115,17 @@ export function createDemoBridge(samples) {
       emit(added.map((d) => ({ type: 'add', path: d, own: true })));
       return ok({ path: p });
     },
-    async rename(from, to, { updateLinks = false } = {}) {
+    async rename(from, to, { updateLinks = false, dryRun = false } = {}) {
       if (!valid(from) || !valid(to)) return fail('invalid', 'Invalid path');
       if (!exists(from)) return fail('not-found', 'Not found');
       if (exists(to) && from.toLowerCase() !== to.toLowerCase()) return fail('exists', 'Already exists');
       if (to.startsWith(`${from}/`)) return fail('invalid', 'A folder cannot move into itself');
+      const moves = new Map([...files.keys()].filter((p) => p === from || p.startsWith(`${from}/`)).map((p) => [p, to + p.slice(from.length)]));
+      const rewrite = createLinkRewriter([...files.keys()], moves);
+      const linked = [...files].filter(([p]) => (updateLinks || dryRun) && p.endsWith('.md'))
+        .map(([p, f]) => [moves.get(p) ?? p, rewrite(f.content, p)]).filter(([, next]) => next !== null);
+      if (dryRun) return ok({ path: to, linkedFiles: linked.map(([p]) => p), skippedFiles: [] });
       const events = [];
-      const moved = [];
       ensureDirs(to).forEach((d) => events.push({ type: 'add', path: d, own: true }));
       if (dirs.has(from)) {
         for (const d of [...dirs]) {
@@ -154,7 +138,6 @@ export function createDemoBridge(samples) {
           if (p.startsWith(`${from}/`)) {
             files.delete(p);
             files.set(to + p.slice(from.length), f);
-            moved.push([p, to + p.slice(from.length)]);
           }
         }
       } else {
@@ -162,16 +145,17 @@ export function createDemoBridge(samples) {
         const f = files.get(from);
         files.delete(from);
         files.set(to, { ...f, mtime: Date.now() });
-        moved.push([from, to]);
       }
       events.push({ type: 'rename', path: to, from, own: true });
       const updatedFiles = [];
-      if (updateLinks) {
-        for (const [a, b] of moved) if (a.endsWith('.md')) updatedFiles.push(...linkReplace(a, b));
-        updatedFiles.forEach((p) => events.push({ type: 'change', path: p, own: true }));
+      for (const [p, content] of linked) {
+        snapshot(p);
+        files.set(p, { content, mtime: Date.now() });
+        updatedFiles.push(p);
+        events.push({ type: 'change', path: p, own: true });
       }
       emit(events);
-      return ok({ path: to, updatedFiles: [...new Set(updatedFiles)] });
+      return ok({ path: to, updatedFiles });
     },
     async duplicate(p) {
       const f = files.get(p);
@@ -257,6 +241,9 @@ export function createDemoBridge(samples) {
     },
     async history(p) {
       return ok({ versions: (history.get(p) || []).map(({ id, time, size }) => ({ id, time, size })).reverse() });
+    },
+    async lost() {
+      return ok({ files: [...history].filter(([p]) => !exists(p)).map(([path, list]) => ({ path, time: new Date(list[list.length - 1].time).toISOString() })) });
     },
     async readVersion(p, id) {
       const v = (history.get(p) || []).find((x) => x.id === id);

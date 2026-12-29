@@ -18,6 +18,7 @@ const { createVault } = require('./vault');
 const ROOT = path.resolve(__dirname, '..');
 const APP_ID = 'notepelago';
 const MAP_URL = `${ORIGIN}/index.html`;
+const PERMISSIONS = ['fullscreen', 'clipboard-sanitized-write'];
 const WELCOME_URL = `${ORIGIN}/welcome.html`;
 const SELF_TEST = process.env.NOTEPELAGO_SELFTEST === '1';
 const GRAPH_QUIET_MS = 2000;
@@ -261,7 +262,7 @@ const folder = {
   }),
   async choose() {
     const r = await dialog.showOpenDialog(win, { title: t('Choose your notes folder'), properties: ['openDirectory', 'createDirectory'], defaultPath: current?.root ?? app.getPath('documents') });
-    return r.canceled || !r.filePaths[0] ? { ok: false, cancelled: true } : switchTo(r.filePaths[0]);
+    return r.canceled || !r.filePaths[0] ? { ok: false, cancelled: true } : switchTo(path.resolve(r.filePaths[0]));
   },
   open(index) {
     const found = obsidianVaults(obsidianConfig())[index];
@@ -412,6 +413,28 @@ function createWindow() {
   for (const event of ['show', 'restore', 'focus']) win.on(event, resumeDeferred);
   win.on('closed', () => { win = null; });
   guard.watch(win);
+  win.webContents.on('render-process-gone', (_e, { reason }) => recoverPage(reason));
+}
+
+let lastCrash = 0;
+/** The page has died. What was on disk is safe; text that could not be saved has a copy in file recovery. */
+async function recoverPage(reason) {
+  if (!win || win.isDestroyed() || reason === 'clean-exit') return;
+  console.error('[notepelago] the page has stopped:', reason);
+  const again = Date.now() - lastCrash < 60000;
+  lastCrash = Date.now();
+  if (!again) await showMap().then((r) => r.ok || r.cancelled || show(WELCOME_URL)).catch(() => {});
+  if (!win || win.isDestroyed()) return;
+  const r = await dialog.showMessageBox(win, {
+    type: 'warning',
+    title: 'Notepelago',
+    message: t('The window stopped working and was opened again.'),
+    detail: t('Your saved notes are not affected. Text that could not be saved is in file recovery: open the command palette (Ctrl+P) and search for “recovery”.'),
+    buttons: again ? [t('Open again'), t('Close the app')] : [t('OK')],
+    noLink: true,
+  });
+  if (!again) return;
+  if (r.response === 1) app.quit(); else await showMap();
 }
 
 function focusWindow() {
@@ -451,7 +474,8 @@ app.whenReady().then(async () => {
   // Nothing the page does may reach the network.
   electronSession.defaultSession.webRequest.onBeforeRequest(
     { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (_details, cb) => cb({ cancel: true }));
-  electronSession.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(['fullscreen', 'clipboard-sanitized-write'].includes(permission)));
+  electronSession.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(PERMISSIONS.includes(permission)));
+  electronSession.defaultSession.setPermissionCheckHandler((_wc, permission) => PERMISSIONS.includes(permission));
   applySpellcheck(settings.get());
 
   createWindow();

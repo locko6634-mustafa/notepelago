@@ -185,6 +185,7 @@ export const ERROR_TEXT = {
   'read-only': t('This file is read only.'),
   invalid: t('The name or path is not valid.'),
   io: t('The disk operation failed.'),
+  timeout: t('This took too long and was stopped.'),
 };
 
 /** Sentence for the user. The raw message is for the console only. */

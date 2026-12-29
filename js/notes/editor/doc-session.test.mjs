@@ -218,3 +218,23 @@ test('text is not discarded when no recovery copy can be written', async () => {
   assert.equal((await ses.discard(text)).code, 'backup-failed');
   assert.ok(ses.isDirty(text));
 });
+
+test('a deleted file that comes back with the same content is saved again', async () => {
+  const v = fakeVault({ 'a.md': 'A\n' });
+  const ses = createDocSession({ vault: v });
+  ses.commit('a.md', await ses.read('a.md'));
+  ses.markDeleted();
+  assert.deepEqual(ses.external(await ses.read('a.md'), 'A typed\n'), { kind: 'same', back: true });
+  assert.equal((await ses.save('A typed\n')).ok, true);
+  assert.equal(v.store.get('a.md'), 'A typed\n');
+});
+
+test('a file that cannot be read is marked, until it can be read', async () => {
+  const v = fakeVault({});
+  const ses = createDocSession({ vault: v });
+  ses.commit('b.md', await ses.read('b.md'));
+  assert.equal(ses.state.unread, true);
+  v.store.set('b.md', 'B\n');
+  assert.equal(ses.external(await ses.read('b.md'), '').kind, 'reload');
+  assert.equal(ses.state.unread, false);
+});

@@ -72,8 +72,10 @@ function createHandler({ root, session, log }) {
       if (!r.ok) return respond(r.code === 'not-found' ? 404 : 403, null, undefined, FILE_CSP);
       return respond(200, await fs.promises.readFile(r.abs), MIME[`.${r.ext}`] || 'application/octet-stream', FILE_CSP);
     }
-    if (!PAGES.includes(rel) && !PUBLIC.test(rel)) return respond(404);
+    // Checked after ".." and "\\" have been worked out: an encoded one reaches this point.
     const file = path.resolve(root, `.${rel}`);
+    const plain = `/${path.relative(root, file).replaceAll(path.sep, '/')}`;
+    if (!PAGES.includes(plain) && !PUBLIC.test(plain)) return respond(404);
     if (!file.startsWith(root + path.sep)) return respond(403);
     const real = await fs.promises.realpath(file).catch(() => null);
     if (!real) return respond(404);

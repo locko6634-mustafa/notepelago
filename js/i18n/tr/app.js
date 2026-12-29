@@ -40,4 +40,8 @@ export const app = {
   'Normal size': 'Normal boyut',
   'No suggestions': 'Öneri yok',
   'Add to dictionary': 'Sözlüğe ekle',
+  'The window stopped working and was opened again.': 'Pencere çalışmayı durdurdu ve yeniden açıldı.',
+  'Your saved notes are not affected. Text that could not be saved is in file recovery: open the command palette (Ctrl+P) and search for “recovery”.': 'Kaydedilmiş notların etkilenmedi. Kaydedilemeyen metin dosya kurtarmada: komut paletini (Ctrl+P) aç ve “kurtarma” diye ara.',
+  'Open again': 'Yeniden aç',
+  'Close the app': 'Uygulamayı kapat',
 };

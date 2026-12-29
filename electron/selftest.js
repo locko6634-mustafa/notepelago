@@ -17,7 +17,7 @@ async function inPage() {
   out.absolute = (await vault.read('C:/Windows/win.ini')).code;
   out.created = (await vault.create('Self test/first.md', '# First\n')).ok;
   out.again = (await vault.create('Self test/first.md', 'x')).code;
-  await vault.create('Self test/second.md', 'see [[first]]\n');
+  await vault.create('Self test/second.md', 'see [[first]] and [it](first.md)\n');
   const before = await vault.read('Self test/first.md');
   out.saved = (await vault.write('Self test/first.md', '# First\r\nmine\r\n', before.sha256)).ok;
   const late = await vault.write('Self test/first.md', 'overwrites silently', before.sha256);
@@ -40,7 +40,7 @@ async function inPage() {
     img.onerror = () => resolve('blocked');
     img.src = 'https://example.com/a.png';
   });
-  out.files = await Promise.all(['electron/main.js', 'package.json', 'js/../package.json', 'vault/note.md', 'vault/..%2F..%2Fx.svg'].map((p) => fetch(`/${p}`).then((r) => r.status, () => 0)));
+  out.files = await Promise.all(['electron/main.js', 'package.json', 'js/../package.json', 'js/%2e%2e%2fpackage.json', 'vault/note.md', 'vault/..%2F..%2Fx.svg'].map((p) => fetch(`/${p}`).then((r) => r.status, () => 0)));
   const svg = await fetch(await vault.fileUrl('evil.svg'));
   out.svg = [svg.status, svg.headers.get('content-security-policy'), svg.headers.get('x-content-type-options')];
   out.inline = await new Promise((resolve) => {
@@ -85,10 +85,10 @@ async function folderTests({ win, root, guard, reloadUi }, check) {
   check('an existing note is not created again', () => assert.deepEqual([r.created, r.again], [true, 'exists']));
   check('a note changed elsewhere is not overwritten', () => assert.deepEqual([r.saved, r.conflict], [true, ['conflict', '# First\r\nmine\r\n']]));
   check('the earlier version is kept', () => assert.equal(r.version, '# First\n'));
-  check('renaming updates links', () => assert.deepEqual([r.renamed, r.link], [true, 'see [[renamed]]\n']));
+  check('renaming updates links', () => assert.deepEqual([r.renamed, r.link], [true, 'see [[renamed]] and [it](renamed.md)\n']));
   check('the page cannot choose the folder or the rules', () => assert.deepEqual([r.setFolder, r.setRules, r.setBadLanguage, r.setPower], ['invalid', 'invalid', 'invalid', true]));
   check('nothing reaches the network', () => assert.deepEqual([r.network, r.picture], ['blocked', 'blocked']));
-  check('only interface files and pictures are served', () => assert.deepEqual(r.files.map((s) => s >= 400), [true, true, true, true, true]));
+  check('only interface files and pictures are served', () => assert.ok(r.files.every((s) => s >= 400), String(r.files)));
   check('files from the notes folder are sandboxed', () => {
     assert.equal(r.svg[0], 200);
     assert.match(r.svg[1], /default-src 'none'.*sandbox/);
@@ -112,11 +112,44 @@ async function folderTests({ win, root, guard, reloadUi }, check) {
   await js(until(MAP_READY));
   const { workspace } = await js('window.notepelago.settings.get()');
   check('open tabs are remembered', () => assert.deepEqual(workspace?.tabs, ['Self test/third.md']));
+
+  // text that cannot be saved is copied while the question is open; closing the last tab leaves a usable page
+  await js("import('/js/notes/index.js').then((m) => m.openWorkspace({ path: 'Self test/third.md' })).then(() => true)");
+  await js(until("document.querySelector('.cm-content')"));
+  await js("document.querySelector('.cm-content').focus()");
+  fs.appendFileSync(path.join(root, 'Self test', 'third.md'), 'from another program\n');
+  await win.webContents.insertText('mine only ');
+  await js(until("document.querySelector('.nv-strip[data-kind=conflict]')"));
+  const draft = await js(`(async () => {
+    const { vault } = window.notepelago;
+    for (let i = 0; i < 60; i += 1) {
+      const [last] = (await vault.history('Self test/third.md')).versions;
+      const { content } = await vault.readVersion('Self test/third.md', last.id);
+      if (content.includes('mine only')) return true;
+      await new Promise((r) => { setTimeout(r, 200); });
+    }
+    return false;
+  })()`);
+  check('text in a conflict is copied to file recovery', () => {
+    assert.equal(draft, true);
+    assert.doesNotMatch(fs.readFileSync(path.join(root, 'Self test', 'third.md'), 'utf8'), /mine only/);
+  });
+  await js(`${button('Keep mine')}.click()`);
+  await js(until("!document.querySelector('.nv-strip[data-kind=conflict]')"));
+  await js("import('/js/notes/index.js').then((m) => m.openWorkspace({})).then((w) => w.tabs.close()).then(() => true)");
+  check('one click keeps your text', () => assert.match(fs.readFileSync(path.join(root, 'Self test', 'third.md'), 'utf8'), /mine only/));
+  const empty = await js(`Boolean(${button('New note')})`);
+  check('closing the last tab leaves the empty page', () => assert.equal(empty, true));
+  const found = await js("window.notepelago.vault.find('MINE only')");
+  check('words in a note are found', () => assert.deepEqual(found.results.map((x) => x.path), ['Self test/third.md']));
+
   const trashed = await js("window.notepelago.vault.trash('Self test/second.md')");
   check('deleting goes through the recycle bin', () => {
     assert.equal(trashed.ok, true);
     assert.equal(fs.existsSync(path.join(root, 'Self test', 'second.md')), false);
   });
+  const lost = await js('window.notepelago.vault.lost()');
+  check('a deleted note is listed in file recovery', () => assert.ok(lost.files.some((f) => f.path === 'Self test/second.md')));
   const free = await guard.ask('close');
   check('the window may close when everything is saved', () => assert.equal(free, true));
 }

@@ -8,6 +8,8 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const { Worker } = require('node:worker_threads');
+const { createLinkRewriter } = require('../js/graph/links.js');
 
 const MAX_READ = 5 * 1024 * 1024;
 const TEXT_EXT = new Set(['md', 'markdown', 'txt', 'canvas', 'json', 'py', 'sh', 'js', 'mjs', 'cjs', 'ts',
@@ -20,6 +22,7 @@ const SNAP_MIN_GAP = 5 * 60 * 1000;
 const SNAP_KEEP = 50;
 const SNAP_MAX_AGE = 30 * 24 * 3600 * 1000;
 const OWN_TTL = 3000;
+const REGEX_TIMEOUT_MS = 10000;
 const BATCH_MS = 150;
 // link() failures that mean "no hard links here" (exFAT, FAT32, some network drives). Windows reports exFAT as EISDIR.
 const NO_LINK = new Set(['EPERM', 'EACCES', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EISDIR', 'EINVAL', 'UNKNOWN']);
@@ -42,6 +45,20 @@ function globToRegex(glob) {
     else re += c.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
   }
   return new RegExp(`^${re}$`);
+}
+
+/** Calls fn for every item, 16 at a time, in order of start; pauses so that other calls are answered. fn → false ends it. */
+async function eachFile(items, fn) {
+  let i = 0;
+  let lastYield = Date.now();
+  let stop = false;
+  await Promise.all(Array.from({ length: Math.min(16, items.length) }, async () => {
+    while (i < items.length && !stop) {
+      const at = i++;
+      if (Date.now() - lastYield > 30) { await new Promise((r) => setImmediate(r)); lastYield = Date.now(); }
+      if (await fn(items[at], at) === false) stop = true;
+    }
+  }));
 }
 
 /** Folds case and accents like the search box of the map does; the length can change. */
@@ -213,7 +230,7 @@ function createVault(opts) {
 
   async function atomicWrite(abs, data, { exclusive = false } = {}) {
     const dir = path.dirname(abs);
-    const tmp = path.join(dir, `.${path.basename(abs)}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`);
+    const tmp = path.join(dir, `.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`);
     const fh = await fsp.open(tmp, 'wx', 0o644);
     try {
       try {
@@ -281,6 +298,17 @@ function createVault(opts) {
     return id;
   }
 
+  const peaks = new Map();                            // rel -> longest content since a version was last kept for it
+  /** Versions are 5 minutes apart. When much of a text goes away, its longest form in between is kept as well. */
+  async function keepPeak(rel, cur, next) {
+    const known = peaks.get(rel);
+    const peak = known && known.length >= cur.length ? known : cur;
+    peaks.delete(rel);
+    if (next.length < peak.length * 0.7) { await keepBytes(rel, peak, true); return; }
+    peaks.set(rel, peak);
+    if (peaks.size > 20) peaks.delete(peaks.keys().next().value);
+  }
+
   // Rename or move: versions follow the file, so history(newPath) also lists the old ones.
   async function moveSnaps(oldRel, newRel) {
     const src = snapDir(oldRel);
@@ -309,131 +337,6 @@ function createVault(opts) {
     }
   }
 
-  // ------------------------------------------------------------ link updates
-  const WIKI = /(!?)\[\[([^\]|#\n]{1,1000}?)(#[^\]|\n]{0,1000})?(\|[^\]\n]{0,1000})?\]\]/g;
-
-  // Applies fn to text outside fenced code blocks (``` / ~~~) and inline code `…`.
-  function mapOutsideCode(text, fn) {
-    const parts = text.split(/(\r?\n)/);          // odd indexes are line endings
-    let fence = null;                               // { ch, len }
-    let out = '';
-    for (let i = 0; i < parts.length; i++) {
-      const line = parts[i];
-      if (i % 2 === 1) { out += line; continue; }
-      const f = /^ {0,3}(`{3,}|~{3,})/.exec(line);
-      if (fence) {
-        if (f && f[1][0] === fence.ch && f[1].length >= fence.len && /^ {0,3}(`+|~+)\s*$/.test(line)) fence = null;
-        out += line;
-        continue;
-      }
-      if (f) { fence = { ch: f[1][0], len: f[1].length }; out += line; continue; }
-      out += mapOutsideInlineCode(line, fn);
-    }
-    return out;
-  }
-
-  function mapOutsideInlineCode(line, fn) {
-    let out = '';
-    let prose = '';
-    let i = 0;
-    while (i < line.length) {
-      if (line[i] !== '`') { prose += line[i++]; continue; }
-      let n = 0;
-      while (line[i + n] === '`') n++;
-      // look for a closing run of the same length
-      let j = i + n;
-      let close = -1;
-      while (j < line.length) {
-        if (line[j] === '`') {
-          let m = 0;
-          while (line[j + m] === '`') m++;
-          if (m === n) { close = j; break; }
-          j += m;
-        } else j++;
-      }
-      if (close === -1) { prose += line.slice(i, i + n); i += n; continue; }
-      out += fn(prose) + line.slice(i, close + n);
-      prose = '';
-      i = close + n;
-    }
-    return out + fn(prose);
-  }
-
-  function makeLinkRewriter(allFiles, moves, fromPath) {
-    // moves: Map(oldRel -> newRel). allFiles: file list (rel) before the move.
-    const byBase = new Map();
-    for (const f of allFiles) {
-      const key = path.posix.basename(noMd(f)).toLowerCase();
-      if (!byBase.has(key)) byBase.set(key, []);
-      byBase.get(key).push(f);
-    }
-    const after = new Set(allFiles.map((f) => moves.get(f) || f));
-    const afterBase = new Map();
-    for (const f of after) {
-      const key = path.posix.basename(noMd(f)).toLowerCase();
-      afterBase.set(key, (afterBase.get(key) || 0) + 1);
-    }
-    const lowerIndex = new Map(allFiles.map((f) => [f.toLowerCase(), f]));
-
-    function resolveOld(target, from) {
-      const t = target.trim().replace(/^\/+/, '');
-      const tl = t.toLowerCase();
-      // 1) full path, with or without .md
-      if (lowerIndex.has(tl)) return lowerIndex.get(tl);
-      if (lowerIndex.has(tl + '.md')) return lowerIndex.get(tl + '.md');
-      // 2) end of a path, or a bare name
-      const base = path.posix.basename(noMd(tl));
-      const cands = (byBase.get(base) || []).filter((f) => {
-        const fl = f.toLowerCase();
-        return fl === tl || noMd(fl) === tl || fl.endsWith('/' + tl) || noMd(fl).endsWith('/' + tl);
-      });
-      if (!cands.length) return null;
-      if (cands.length === 1) return cands[0];
-      const dir = path.posix.dirname(from);
-      const same = cands.find((f) => path.posix.dirname(f) === dir);
-      if (same) return same;
-      return [...cands].sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b))[0];
-    }
-
-    function newText(oldRel, newRel, target) {
-      const t = target.trim();
-      const hadMd = t.toLowerCase().endsWith('.md');
-      const isMd = newRel.toLowerCase().endsWith('.md');
-      const newKey = isMd && !hadMd ? noMd(newRel) : newRel;
-      const segs = t.replace(/^\/+/, '').split('/').length;
-      const oldKey = isMd && !hadMd ? noMd(oldRel) : oldRel;
-      if (segs >= oldKey.split('/').length) return newKey;                     // full path form
-      if (segs === 1) {
-        const b = path.posix.basename(newKey);
-        return afterBase.get(path.posix.basename(noMd(newRel)).toLowerCase()) === 1 ? b : newKey;
-      }
-      const tail = newKey.split('/').slice(-segs).join('/');
-      const tailCount = [...after].filter((f) => {
-        const k = isMd && !hadMd ? noMd(f) : f;
-        return k === tail || k.endsWith('/' + tail);
-      }).length;
-      return tailCount === 1 ? tail : newKey;
-    }
-
-    let changed = false;
-    const rewriteProse = (seg) => seg.replace(WIKI, (m, bang, target, hash = '', alias = '') => {
-      // escaped separator inside a table: [[Target\|alias]] captures the target as 'Target\'
-      let esc = '';
-      if (target.endsWith('\\')) { esc = '\\'; target = target.slice(0, -1); }
-      const oldRel = resolveOld(target, fromPath);
-      if (!oldRel || !moves.has(oldRel)) return m;
-      const nt = newText(oldRel, moves.get(oldRel), target);
-      if (nt === target.trim()) return m;
-      changed = true;
-      return `${bang}[[${nt}${esc}${hash}${alias}]]`;
-    });
-    return (text) => {
-      changed = false;
-      const out = mapOutsideCode(text, rewriteProse);
-      return changed ? out : null;
-    };
-  }
-
   // ------------------------------------------------------------ operations
   async function info() {
     return { root, name: path.basename(root) || root, readOnlyGlobs: [...readOnlyGlobs] };
@@ -442,15 +345,15 @@ function createVault(opts) {
   async function tree() {
     const items = await walk(root, '');
     const entries = [];
-    for (const it of items) {
+    await eachFile(items, async (it) => {
       const st = await stat(it.abs).catch(() => null);
-      if (!st) continue;
+      if (!st) return;
       entries.push({
         path: it.path, name: path.posix.basename(it.path), type: it.type,
         ext: it.type === 'file' ? extOf(it.path) : '', size: it.type === 'file' ? st.size : 0,
         mtime: Math.round(st.mtimeMs),
       });
-    }
+    });
     entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
     return { entries };
   }
@@ -475,12 +378,14 @@ function createVault(opts) {
 
   const writing = new Map();                          // rel -> last write in the queue
   /** One write at a time per file, so that two writes with the same expected hash cannot both succeed. */
-  async function write(rel, ...args) {
+  const write = (rel, ...args) => inTurn(rel, () => writeNow(rel, ...args));
+
+  async function inTurn(rel, fn) {
     const key = String(rel).toLowerCase();
     const before = writing.get(key);
     const mine = (async () => {
       await before?.catch(() => {});
-      return writeNow(rel, ...args);
+      return fn();
     })();
     writing.set(key, mine);
     try {
@@ -521,6 +426,7 @@ function createVault(opts) {
       // Force a version when asked to, or when another program wrote the content now on disk.
       const external = lastWritten.get(p.rel) !== curSha;
       await snapshot(p.rel, p.abs, { force: forceSnap || external });
+      await keepPeak(p.rel, cur, data);
       markOwn(p.rel);
       await atomicWrite(p.abs, data);
     }
@@ -554,7 +460,8 @@ function createVault(opts) {
     return x.ino === y.ino && x.dev === y.dev;
   }
 
-  async function rename(fromRel, toRel, { updateLinks = false } = {}) {
+  /** updateLinks: write links again that would open another note. dryRun: only report which notes that would change. */
+  async function rename(fromRel, toRel, { updateLinks = false, dryRun = false } = {}) {
     const a = await resolve(fromRel);
     const b = await resolve(toRel);
     const st = await lstatOrNull(a.abs);
@@ -579,22 +486,24 @@ function createVault(opts) {
     if (!(await canWrite(path.dirname(a.abs))) || !(await fsWritable(b.abs))) blocked.push(a.rel);
     const plan = [];                 // [oldF, curAfterMove]
     const skippedFiles = [];         // read-only by rule, or not UTF-8: left alone
-    if (updateLinks) {
-      for (const oldF of before) {
-        if (!oldF.toLowerCase().endsWith('.md')) continue;
+    const rewrite = updateLinks || dryRun ? createLinkRewriter(before, moves) : null;
+    if (rewrite) {
+      await eachFile(before.filter((f) => f.toLowerCase().endsWith('.md')), async (oldF) => {
         const abs = path.join(root, ...oldF.split('/'));
         let buf;
-        try { buf = await fsp.readFile(abs); } catch { continue; }
-        if (buf.length > MAX_READ) continue;
+        try { buf = await fsp.readFile(abs); } catch { return; }
+        if (buf.length > MAX_READ) return;
         const text = buf.toString('utf8');
-        if (!text.includes('[[') || makeLinkRewriter(before, moves, oldF)(text) === null) continue;
+        if (rewrite(text, oldF) === null) return;
         const cur = moves.get(oldF) || oldF;
-        if (!isUtf8(buf)) { skippedFiles.push({ path: cur, code: 'encoding' }); continue; }
-        if (isReadOnly(oldF) || isReadOnly(cur)) { skippedFiles.push({ path: cur, code: 'read-only' }); continue; }
-        if (!(await fsWritable(abs))) { blocked.push(oldF); continue; }
+        if (!isUtf8(buf)) { skippedFiles.push({ path: cur, code: 'encoding' }); return; }
+        if (isReadOnly(oldF) || isReadOnly(cur)) { skippedFiles.push({ path: cur, code: 'read-only' }); return; }
+        if (!(await fsWritable(abs))) { blocked.push(oldF); return; }
         plan.push([oldF, cur]);
-      }
+      });
+      plan.sort(([a], [b]) => (a < b ? -1 : 1));
     }
+    if (dryRun) return { path: b.rel, linkedFiles: [...plan.map(([, cur]) => cur), ...blocked.filter((f) => f !== a.rel)], skippedFiles };
     if (blocked.length) {
       throw Object.assign(new VaultError('read-only', `Not writable: ${blocked.join(', ')}`), { extra: { blocked } });
     }
@@ -616,17 +525,19 @@ function createVault(opts) {
     const failedFiles = [];
     for (const [oldF, cur] of plan) {
       try {
-        const abs = path.join(root, ...cur.split('/'));
-        const buf = await fsp.readFile(abs);
-        const next = makeLinkRewriter(before, moves, oldF)(buf.toString('utf8'));
-        if (next === null) continue;
-        if (hooks.beforeLinkWrite) await hooks.beforeLinkWrite(cur);
-        await snapshot(cur, abs, { force: true });
-        markOwn(cur);
-        const data = Buffer.from(next, 'utf8');
-        await atomicWrite(abs, data);
-        lastWritten.set(cur, sha256(data));
-        updatedFiles.push(cur);
+        await inTurn(cur, async () => {     // a save of the same note waits, and then sees that the file has changed
+          const abs = path.join(root, ...cur.split('/'));
+          const buf = await fsp.readFile(abs);
+          const next = rewrite(buf.toString('utf8'), oldF);
+          if (next === null) return;
+          if (hooks.beforeLinkWrite) await hooks.beforeLinkWrite(cur);
+          await snapshot(cur, abs, { force: true });
+          markOwn(cur);
+          const data = Buffer.from(next, 'utf8');
+          await atomicWrite(abs, data);
+          lastWritten.set(cur, sha256(data));
+          updatedFiles.push(cur);
+        });
       } catch (err) {
         failedFiles.push({ path: cur, code: errCode(err) });
       }
@@ -682,6 +593,8 @@ function createVault(opts) {
     if (regex) {
       try { re = new RegExp(query, caseSensitive ? 'gu' : 'giu'); } catch (err) { fail('invalid', `Invalid regular expression: ${err.message}`); }
     }
+    // An expression can take forever on the wrong line, so it runs where it can be stopped.
+    if (re && !opts.inWorker) return searchInWorker(query, { caseSensitive, wholeWord, regex, limit });
     const needle = caseSensitive ? query : foldCase(query);
     const wordChar = /[\p{L}\p{N}_]/u;
     const isWord = (s, i, len) => !(i > 0 && wordChar.test(s[i - 1])) && !(i + len < s.length && wordChar.test(s[i + len]));
@@ -730,6 +643,24 @@ function createVault(opts) {
     return { results, truncated };
   }
 
+  let regexSearch = null;                             // ends the search that is still running
+  function searchInWorker(query, options) {
+    regexSearch?.({ results: [], truncated: false, cancelled: true });
+    return new Promise((resolve, reject) => {
+      const worker = new Worker(path.join(__dirname, 'search-worker.js'), { workerData: { root, recoveryDir, query, options } });
+      const end = (result, error) => {
+        clearTimeout(timer);
+        if (regexSearch === end) regexSearch = null;
+        worker.terminate();
+        if (error) reject(error); else resolve(result);
+      };
+      const timer = setTimeout(() => end(null, new VaultError('timeout', 'The search took too long')), opts.regexTimeout ?? REGEX_TIMEOUT_MS);
+      worker.once('message', ({ ok, code, message, ...result }) => end(result, ok ? null : new VaultError(code, message)));
+      worker.once('error', (err) => end(null, err));
+      regexSearch = end;
+    });
+  }
+
   let findRun = 0;
   /** Notes whose text holds every word, with the line of the first one. A newer call ends an older one. */
   async function find(query, o = {}) {
@@ -738,29 +669,54 @@ function createVault(opts) {
     if (!words.length) fail('invalid', 'Empty search text');
     const limit = Math.max(1, Math.min(2000, Number(o?.limit) || 500));
     const results = [];
-    let lastYield = Date.now();
-    for (const f of (await walk(root, '')).filter((x) => x.type === 'file' && extOf(x.path) === 'md')) {
-      if (Date.now() - lastYield > 30) { await new Promise((r) => setImmediate(r)); lastYield = Date.now(); }
-      if (mine !== findRun) return { results: [], cancelled: true };
+    const files = (await walk(root, '')).filter((x) => x.type === 'file' && extOf(x.path) === 'md');
+    await eachFile(files, async (f) => {
+      if (mine !== findRun || results.length >= limit) return false;
       const st = await stat(f.abs).catch(() => null);
-      if (!st || st.size > MAX_READ) continue;
+      if (!st || st.size > MAX_READ) return true;
       const text = await readFile(f.abs, 'utf8').catch(() => null);
-      if (text == null) continue;
+      if (text == null) return true;
       const folded = foldText(text);
-      if (!words.every((w) => folded.includes(w))) continue;
+      if (!words.every((w) => folded.includes(w))) return true;
       const lines = text.split(/\r?\n/);
       const line = lines.findIndex((l) => foldText(l).includes(words[0]));
       results.push({ path: f.path, line: line + 1, text: (lines[line] ?? '').trim().slice(0, 300) });
-      if (results.length >= limit) return { results, truncated: true };
-    }
-    return { results, truncated: false };
+      return true;
+    });
+    if (mine !== findRun) return { results: [], cancelled: true };
+    results.sort((x, y) => (x.path < y.path ? -1 : 1));
+    return { results: results.slice(0, limit), truncated: results.length >= limit };
   }
 
-  /** Keeps text that could not be saved as a version of the file, so that file recovery lists it. */
-  async function keep(rel, content) {
+  const drafts = new Map();                           // rel -> version that the next draft replaces
+  /**
+   * Keeps text that could not be saved as a version of the file, so that file recovery lists it.
+   * draft: the text is still being typed; the next draft of the same file takes the place of this one.
+   */
+  const keep = (rel, content, { draft = false } = {}) => inTurn(rel, async () => {
     const p = await resolve(rel);
     if (typeof content !== 'string' || !TEXT_EXT.has(extOf(p.rel))) fail('invalid', 'Not a text file');
-    return { id: await keepBytes(p.rel, Buffer.from(content, 'utf8'), true) };
+    const before = await listSnaps(p.rel);
+    const id = await keepBytes(p.rel, Buffer.from(content, 'utf8'), true);
+    const old = drafts.get(p.rel);
+    if (old && old !== id) await fsp.unlink(path.join(snapDir(p.rel), `${old}.md`)).catch(() => {});
+    if (draft && (id === old || !before.includes(id))) drafts.set(p.rel, id);
+    else drafts.delete(p.rel);
+    return { id };
+  });
+
+  /** Files with saved versions that are no longer in the folder, newest first. */
+  async function lost() {
+    const files = [];
+    for (const name of await fsp.readdir(recoveryDir).catch(() => [])) {
+      const rel = await fsp.readFile(path.join(recoveryDir, name, 'path.txt'), 'utf8').catch(() => null);
+      if (!rel || path.basename(snapDir(rel)) !== name) continue;
+      const last = (await listSnaps(rel)).pop();
+      if (!last || await lstatOrNull(path.join(root, ...rel.split('/')))) continue;
+      files.push({ path: rel, time: new Date(parseInt(last, 10)).toISOString() });
+    }
+    files.sort((x, y) => (x.time < y.time ? 1 : -1));
+    return { files };
   }
 
   async function history(rel) {
@@ -912,6 +868,7 @@ function createVault(opts) {
     find: wrap(find),
     keep: wrap(keep),
     history: wrap(history),
+    lost: wrap(lost),
     readVersion: wrap(readVersion),
     fileUrl: wrap(async (rel) => fileUrl(rel)),
     mediaPath: wrap(mediaPath),

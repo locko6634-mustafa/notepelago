@@ -2,9 +2,29 @@
 import { t, n, locale } from '../../i18n/index.js';
 import { h, clear } from '../../ui/dom.js';
 import { modal, confirmDialog } from '../shell/dialogs.js';
-import { errorText, noteName, unwrap } from '../core/util.js';
+import { openPicker } from './picker.js';
+import { errorText, fold, noteName, unwrap } from '../core/util.js';
 
 const timeFmt = new Intl.DateTimeFormat(locale(), { dateStyle: 'medium', timeStyle: 'short' });
+
+/** Notes that were deleted, or never saved, but still have a version in file recovery. */
+export async function openLost(ws) {
+  let files = [];
+  try {
+    files = unwrap(await ws.vault.lost()).files;
+  } catch (err) {
+    return ws.toast(t('The saved versions could not be loaded. {reason}', { reason: errorText(err) }), 'error');
+  }
+  if (!files.length) return ws.toast(t('No deleted note has a saved version.'));
+  return openPicker({
+    host: ws.root,
+    label: t('Deleted and lost notes'),
+    placeholder: t('Which note should come back?'),
+    search: (q) => files.filter((f) => fold(f.path).includes(fold(q.trim())))
+      .map((f) => ({ title: noteName(f.path), hint: timeFmt.format(new Date(f.time)), value: f.path })),
+    onChoose: (path) => openRecovery(ws, path),
+  });
+}
 
 export async function openRecovery(ws, path = ws.tabs.activePath()) {
   if (!path) return ws.toast(t('Open a note first.'), 'warn');
@@ -64,6 +84,7 @@ export async function openRecovery(ws, path = ws.tabs.activePath()) {
     },
   });
   if (typeof result !== 'string') return null;
+  if (!ws.index.exists(path)) return bringBack(ws, path, result);
   if (ws.index.isReadOnly(path)) return ws.toast(t('This file is read only and cannot be restored.'), 'warn');
   const ok = await confirmDialog({
     title: t('Restore version'),
@@ -82,4 +103,16 @@ export async function openRecovery(ws, path = ws.tabs.activePath()) {
     ws.toast(t('The version could not be restored. {reason}', { reason: errorText(err) }), 'error');
   }
   return null;
+}
+
+/** The file is gone: it is created again. An open tab of the deleted file sees it come back. */
+async function bringBack(ws, path, text) {
+  try {
+    unwrap(await ws.vault.create(path, text));
+    await ws.index.refresh(path);
+    ws.toast(t('Version restored.'));
+    return await ws.openNote(path);
+  } catch (err) {
+    return ws.toast(t('The version could not be restored. {reason}', { reason: errorText(err) }), 'error');
+  }
 }

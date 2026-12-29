@@ -16,6 +16,7 @@ export function createDocSession({ vault }) {
     format: { bom: false, eol: 'lf' },
     savedText: '',
     readOnly: false,
+    unread: false, // the file could not be read, so there is nothing to show
     encoding: '', // 'unknown': not UTF-8, so it cannot be written back unchanged
     deleted: false,
     conflict: null, // { content, sha256 } the version on disk
@@ -41,6 +42,7 @@ export function createDocSession({ vault }) {
     s.conflict = null;
     s.deleted = false;
     s.lastError = null;
+    s.unread = !res?.ok;
     if (!res?.ok) {
       s.sha = null;
       s.savedText = '';
@@ -156,11 +158,14 @@ export function createDocSession({ vault }) {
     return { ok: !!res?.ok, text, res, code: res?.ok ? undefined : res?.code };
   }
 
-  /** Keeps a copy of the text in file recovery (last resort). Returns whether that worked. */
-  async function backup(text) {
+  /**
+    * Keeps a copy of the text in file recovery (last resort). Returns whether that worked.
+    * draft: a copy while the text cannot be saved; the next draft replaces it.
+   */
+  async function backup(text, { draft = false } = {}) {
     if (!s.path) return false;
     try {
-      return !!(await vault.keep(s.path, encodeContent(text, s.format)))?.ok;
+      return !!(await vault.keep(s.path, encodeContent(text, s.format), { draft }))?.ok;
     } catch {
       return false;
     }
@@ -199,19 +204,21 @@ export function createDocSession({ vault }) {
 
   /**
     * A change from outside (result of read). Returns 'same' | 'mode' (only read only changed) |
-    * 'reload' (with text) | 'conflict'.
+    * 'reload' (with text) | 'conflict'. back: the file had been deleted and is there again.
    */
   function external(res, text) {
     if (!res?.ok) return { kind: 'same' };
+    const back = s.deleted;
+    s.deleted = false;
+    s.unread = false;
     if (res.sha256 === s.sha) {
       // same content, but the permissions may have changed (chmod): update the mode
       if (!!res.readOnly !== s.readOnly && !isDirty(text)) {
         s.readOnly = !!res.readOnly;
-        return { kind: 'mode', readOnly: s.readOnly };
+        return { kind: 'mode', readOnly: s.readOnly, back };
       }
-      return { kind: 'same' };
+      return { kind: 'same', back };
     }
-    s.deleted = false;
     if (!isDirty(text) && !s.conflict) {
       const dec = decodeContent(res.content);
       s.format = dec.format;

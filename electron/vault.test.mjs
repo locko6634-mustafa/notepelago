@@ -623,3 +623,68 @@ test('a full disk leaves no temporary file behind', async (t) => {
 test('Windows: a colon in a name is refused', { skip: process.platform !== 'win32' }, async () => {
   assert.equal((await vault.create('Plan: x.md', 'x')).code, 'invalid');
 });
+
+test('rename: Markdown links change too, and dryRun only reports', async (t) => {
+  const v = openVault(t);
+  await v.create('md/D.md', '# D\n');
+  await v.create('md/E.md', 'see [D](D.md) and [[./D]]\n');
+  await v.create('md/other.md', 'nothing\n');
+  const check = await v.rename('md/D.md', 'md/New D.md', { dryRun: true });
+  assert.deepEqual(check.linkedFiles, ['md/E.md']);
+  assert.ok(fs.existsSync(path.join(ROOT, 'md/D.md')));
+  const r = await v.rename('md/D.md', 'md/New D.md', { updateLinks: true });
+  assert.deepEqual(r.updatedFiles, ['md/E.md']);
+  assert.equal(await fsp.readFile(path.join(ROOT, 'md/E.md'), 'utf8'), 'see [D](New%20D.md) and [[New D]]\n');
+});
+
+test('rename: a save of a linking note during the update is not overwritten', async (t) => {
+  let saved;
+  const v = openVault(t, { hooks: { beforeLinkWrite: async () => { saved = v.write('race/b.md', '[[race-n]] typed\n', sha); await new Promise((r) => setTimeout(r, 50)); } } });
+  await v.create('race/race-n.md', '# N\n');
+  const { sha256: sha } = await v.create('race/b.md', '[[race-n]]\n');
+  assert.equal((await v.rename('race/race-n.md', 'race/race-m.md', { updateLinks: true })).ok, true);
+  assert.equal((await saved).code, 'conflict');
+  assert.equal(await fsp.readFile(path.join(ROOT, 'race/b.md'), 'utf8'), '[[race-m]]\n');
+});
+
+test('recovery: text that was typed and removed within 5 minutes is kept', async (t) => {
+  const v = openVault(t);
+  let { sha256: sha } = await v.create('peak.md', 'a\n');
+  const long = 'a long paragraph that took a while to write\n';
+  for (const text of ['a long\n', 'a long paragraph\n', long, 'a\n']) ({ sha256: sha } = await v.write('peak.md', text, sha));
+  const { versions } = await v.history('peak.md');
+  const texts = await Promise.all(versions.map(async (x) => (await v.readVersion('peak.md', x.id)).content));
+  assert.ok(texts.includes(long));
+  assert.ok(versions.length <= 3, `one version per change would push the old ones out: ${versions.length}`);
+});
+
+test('recovery: drafts replace each other, a decision keeps its own copy, lost files are listed', async (t) => {
+  const v = openVault(t);
+  await v.create('gone/x.md', 'on disk\n');
+  for (const text of ['one', 'one two', 'one two three']) assert.equal((await v.keep('gone/x.md', text, { draft: true })).ok, true);
+  assert.equal((await v.history('gone/x.md')).versions.length, 1);
+  await v.keep('gone/x.md', 'one two three');
+  await v.keep('gone/x.md', 'later', { draft: true });
+  const { versions } = await v.history('gone/x.md');
+  assert.deepEqual(await Promise.all(versions.map(async (x) => (await v.readVersion('gone/x.md', x.id)).content)), ['later', 'one two three']);
+  assert.ok(!(await v.lost()).files.some((f) => f.path === 'gone/x.md'));
+  fs.rmSync(path.join(ROOT, 'gone/x.md'));
+  assert.ok((await v.lost()).files.some((f) => f.path === 'gone/x.md'));
+});
+
+test('a very long file name can be saved', async (t) => {
+  const v = openVault(t);
+  const name = `${'n'.repeat(240)}.md`;
+  const { sha256: sha } = await v.create(name, 'a\n');
+  assert.equal((await v.write(name, 'b\n', sha)).ok, true);
+  fs.rmSync(path.join(ROOT, name));
+});
+
+test('search: an expression that never ends is stopped, others work', async (t) => {
+  const v = openVault(t, { regexTimeout: 3000 });
+  await v.create('regex.md', `${'a'.repeat(40)}!\n`);
+  assert.equal((await v.search('^a{40}!$', { regex: true })).results[0].path, 'regex.md');
+  assert.equal((await v.search('(', { regex: true })).code, 'invalid');
+  assert.equal((await v.search('(a+)+$', { regex: true })).code, 'timeout');
+  fs.rmSync(path.join(ROOT, 'regex.md'));
+});

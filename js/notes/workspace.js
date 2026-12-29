@@ -23,7 +23,7 @@ import { createOutlinePanel } from './panels/outline.js';
 import { createCommandRegistry, keyLabel, matches } from './commands/registry.js';
 import { openPicker } from './commands/picker.js';
 import { createNoteOps, noteSearch, templatesOf, validateNoteName } from './commands/note-ops.js';
-import { openRecovery } from './commands/recovery.js';
+import { openLost, openRecovery } from './commands/recovery.js';
 import { openSettings } from './commands/settings-dialog.js';
 
 const EDITOR_URL = './editor/index.js';
@@ -653,19 +653,25 @@ export async function createWorkspace(host, hooks) {
       ws.toast(t('There is already an item with this name: {path}', { path: to }), 'warn');
       return false;
     }
-    const linkers = affectedLinkers(from);
-    let updateLinks = false;
-    if (linkers.size) {
+    if (!(await tabs.saveAll())) {
+      ws.toast(t('There are unsaved changes. Resolve the conflict first.'), 'warn');
+      return false;
+    }
+    // The file layer knows exactly which notes it would write to.
+    const check = await bridge.vault.rename(from, to, { dryRun: true });
+    const linkers = check?.ok ? check.linkedFiles.length : 0;
+    let updateLinks = Boolean(check?.ok && check.skippedFiles.length);
+    if (linkers) {
       const choice = await modal({
         title: isMove ? t('Move and update links') : t('Rename and update links'),
-        message: n(linkers.size,
+        message: n(linkers,
           '“{from}” becomes “{to}”. The links in {n} note are updated to match. The old version of a changed note is kept in file recovery.',
           '“{from}” becomes “{to}”. The links in {n} notes are updated to match. The old versions of changed notes are kept in file recovery.',
           { from: basename(from), to }),
         buttons: [
           { label: t('Cancel'), value: null },
           { label: t('Leave links as they are'), value: 'plain' },
-          { label: n(linkers.size, 'Update {n} note', 'Update {n} notes'), value: 'update', kind: 'primary' },
+          { label: n(linkers, 'Update {n} note', 'Update {n} notes'), value: 'update', kind: 'primary' },
         ],
       });
       if (!choice) return false;
@@ -932,6 +938,7 @@ export async function createWorkspace(host, hooks) {
     { id: 'notes:merge-note', title: t('Merge into another note'), run: () => noteOps.mergeInto() },
     { id: 'notes:toggle-bookmark', title: t('Add or remove bookmark'), run: needNote((p) => ws.toggleBookmark(p)) },
     { id: 'notes:file-recovery', title: t('File recovery: version history'), run: needNote((p) => openRecovery(ws, p)) },
+    { id: 'notes:lost-files', title: t('File recovery: deleted and lost notes'), run: () => openLost(ws) },
     { id: 'notes:settings', title: t('Settings'), keys: 'Ctrl+,', global: true, run: () => openSettings(ws) },
     { id: 'notes:rename', title: t('Rename this note'), run: needNote((p) => ws.renamePrompt(p)) },
     { id: 'notes:move', title: t('Move this note'), run: needNote((p) => ws.movePrompt(p)) },

@@ -16,6 +16,8 @@ import {
   detectIndentUnit, diffRange, startOffset,
 } from './text.js';
 
+const BACKUP_MS = 3000;
+
 const External = S.Annotation.define();
 
 ensureCss();
@@ -118,6 +120,8 @@ export function createNoteView(container, ctx) {
   let readingHandle = null;
   let readingStale = true;
   let readingRenderSeq = 0;
+  let readingText = ''; // the text that the reading pane shows
+  let unsavedSince = 0;
   // expected values, so that scrolling by code does not react to its own scroll event
   const expectScroll = { source: null, reading: null };
   let syncMap = null;
@@ -167,6 +171,7 @@ export function createNoteView(container, ctx) {
       if (user) {
         if (!dirty) setDirty(true);
         scheduleSave();
+        if (st.conflict || st.deleted || st.lastError) scheduleBackup();
       }
       syncMap = null;
       schedule('stats', cm.state.doc.length > 200000 ? 1200 : 350, emitStats);
@@ -284,6 +289,7 @@ export function createNoteView(container, ctx) {
 
   // ---- strips
   const stripEls = new Map();
+  const stripState = new WeakMap(); // strip → { labels, msg, actions }
   function showStrip(kind, { text, tone = 'info', actions = [] }) {
     let el = stripEls.get(kind);
     if (!el) {
@@ -298,12 +304,22 @@ export function createNoteView(container, ctx) {
     const msg = document.createElement('span');
     msg.className = 'nv-strip-text';
     msg.textContent = text;
-    const btns = actions.map(({ label, run, primary }) => {
+    // The same strip can be shown again between pressing and releasing the mouse on one of its buttons,
+    // because the editor loses focus and tries to save. The buttons must stay for the click to arrive.
+    const labels = actions.map((a) => a.label).join('\n');
+    const shown = stripState.get(el);
+    stripState.set(el, { labels, msg, actions });
+    if (shown?.labels === labels) {
+      if (shown.msg.textContent !== text) shown.msg.textContent = text;
+      stripState.get(el).msg = shown.msg;
+      return;
+    }
+    const btns = actions.map(({ label, primary }, i) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'nv-strip-btn' + (primary ? ' is-primary' : '');
       b.textContent = label;
-      b.addEventListener('click', () => run());
+      b.addEventListener('click', () => stripState.get(el).actions[i].run());
       return b;
     });
     el.replaceChildren(msg, ...btns);
@@ -359,6 +375,7 @@ export function createNoteView(container, ctx) {
 
   function afterLoad() {
     root.dataset.path = st.path ?? '';
+    unsavedSince = 0;
     syncMap = null;
     lastOutlineKey = '';
     emitStats();
@@ -374,12 +391,24 @@ export function createNoteView(container, ctx) {
   // ---- saving
   function scheduleSave() {
     if (st.readOnly || st.conflict || st.deleted) return;
-    schedule('save', autosaveMs(), () => save());
+    // Autosave waits for a pause in typing, but never longer than five times its delay.
+    unsavedSince ||= Date.now();
+    const left = unsavedSince + autosaveMs() * 5 - Date.now();
+    schedule('save', Math.max(0, Math.min(autosaveMs(), left)), () => save());
+  }
+
+  /** Text that cannot be saved is copied to file recovery while typing goes on, in case the window dies. */
+  function scheduleBackup() {
+    if (timers.backup) return;
+    schedule('backup', BACKUP_MS, () => {
+      if (dirty && (st.conflict || st.deleted || st.lastError)) ses.backup(docText(), { draft: true });
+    });
   }
 
   /** Saves. Promise<boolean>; on false the text stays in memory and the strip shows why. */
   async function save(opts = {}) {
     clearTimeout(timers.save);
+    unsavedSince = 0;
     if (!st.path) return true;
     const text = docText();
     if (!dirty && !opts.recreate && !st.conflict && !ses.isDirty(text)) return true; // nothing typed, nothing written
@@ -403,6 +432,7 @@ export function createNoteView(container, ctx) {
 
   function showSaveFailure(code) {
     if (destroyed) return;
+    if (dirty && code !== 'read-only') scheduleBackup();
     if (code === 'conflict') return showConflict();
     if (code === 'deleted') return showDeleted();
     if (code === 'read-only') {
@@ -485,6 +515,7 @@ export function createNoteView(container, ctx) {
 
   function showConflict() {
     clearTimeout(timers.save);
+    if (dirty) scheduleBackup();
     showStrip('conflict', {
       tone: 'warn',
       text: t('This note was changed somewhere else. Your text is still in memory. Which one should stay?'),
@@ -549,7 +580,11 @@ export function createNoteView(container, ctx) {
     if (destroyed || !r?.ok || ev.path !== st.path) return;
     const wasRO = st.readOnly;
     const e = ses.external(r, docText());
-    if (e.kind === 'same') return;
+    if (e.back) hideStrip('deleted');
+    if (e.kind === 'same') {
+      if (e.back && dirty) scheduleSave();
+      return;
+    }
     if (e.kind === 'mode') {
       cm.dispatch({ effects: comp.readOnly.reconfigure(roExt(st.readOnly)) });
       if (st.readOnly) showReadOnly();
@@ -564,6 +599,7 @@ export function createNoteView(container, ctx) {
         if (st.readOnly) showReadOnly();
         else hideStrip('readonly');
       }
+      hideStrip('error');
       replaceDoc(e.text, false);
       setDirty(false);
       return;
@@ -573,6 +609,7 @@ export function createNoteView(container, ctx) {
 
   function showDeleted() {
     clearTimeout(timers.save);
+    if (dirty) scheduleBackup();
     showStrip('deleted', {
       tone: 'warn',
       text: t('This file was deleted or moved on disk. The text is still in memory; autosave has stopped.'),
@@ -708,6 +745,7 @@ export function createNoteView(container, ctx) {
     readingStale = false;
     syncMap = null;
     const top = readingPane.scrollTop;
+    readingText = docText();
     if (!isMarkdown) {
       readingHandle?.destroy();
       readingHandle = null;
@@ -729,11 +767,13 @@ export function createNoteView(container, ctx) {
     if (st.readOnly) return;
     const n = line + 1;
     if (n < 1 || n > cm.state.doc.lines) return;
+    if (readingText !== docText()) return renderReading(); // the box belongs to an older text: line numbers may have moved
     const l = cm.state.doc.line(n);
     const next = setTaskAtLine(l.text, 0, checked);
     if (next === l.text) return;
     const d = diffRange(l.text, next);
     cm.dispatch({ changes: { from: l.from + d.from, to: l.from + d.to, insert: d.insert }, userEvent: 'input.task' });
+    readingText = docText(); // the lines are the same, so the next box can be clicked at once
   }
 
   function onNavigate(target, info) {
@@ -928,6 +968,10 @@ export function createNoteView(container, ctx) {
     get hasConflict() {
       return !!st.conflict;
     },
+    /** The file could not be read; opening it again tries once more. */
+    get unread() {
+      return st.unread;
+    },
     get isDeleted() {
       return st.deleted;
     },
@@ -943,12 +987,17 @@ export function createNoteView(container, ctx) {
       else cm.focus();
     },
     getSelection() {
-      const s = cm.state.selection.main;
-      return cm.state.sliceDoc(s.from, s.to);
+      return cm.state.selection.ranges.filter((r) => !r.empty).map((r) => cm.state.sliceDoc(r.from, r.to)).join('\n');
     },
+    /** With several selections, the text takes the place of the first one and the others are removed. */
     replaceSelection(text) {
       if (st.readOnly) return false;
-      cm.dispatch(cm.state.replaceSelection(String(text)), { userEvent: 'input.replace', scrollIntoView: true });
+      const { ranges } = cm.state.selection;
+      const first = ranges.find((r) => !r.empty) ?? ranges[0];
+      cm.dispatch(cm.state.changeByRange((r) => {
+        const insert = r === first ? String(text) : '';
+        return { changes: { from: r.from, to: r.to, insert }, range: S.EditorSelection.cursor(r.from + insert.length) };
+      }), { userEvent: 'input.replace', scrollIntoView: true });
       return true;
     },
     insertAtCursor(text) {

@@ -41,6 +41,8 @@ contextBridge.exposeInMainWorld('notepelago', {
     find: call('vault:find'),
     keep: call('vault:keep'),
     history: call('vault:history'),
+    /** Files with saved versions that are no longer in the folder: { files: [{ path, time }] } */
+    lost: call('vault:lost'),
     readVersion: call('vault:readVersion'),
     showInFolder: call('vault:showInFolder'),
     /** 'app://notepelago/vault/…' or { ok: false, code, message } */
