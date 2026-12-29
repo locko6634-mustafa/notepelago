@@ -1,0 +1,29 @@
+name: Something does not work
+description: A bug in the app, the map or the browser demo
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please do not paste your own notes or file names. A small made-up note that shows the problem helps most.
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do, and what happened?
+      placeholder: "1. Open a note …"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+  - type: input
+    id: version
+    attributes:
+      label: Version and system
+      placeholder: Notepelago 1.0.0, Windows 11
+    validations:
+      required: true
+  - type: input
+    id: size
+    attributes:
+      label: About how many notes are in the folder?

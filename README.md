@@ -36,6 +36,26 @@ What you see always means something:
 | ![One island up close, with the names of its houses](docs/media/island.webp) | ![A note open beside its house, with lines to linked notes](docs/media/note.webp) |
 | ![The editor with file tree, tabs and backlinks](docs/media/editor.webp) | ![The welcome page with a folder button and a sample notes button](docs/media/welcome.webp) |
 
+## What you can do
+
+- **Find a note** by its name, by another name from its properties, by `#tag`, or by words in its text. <kbd>Ctrl</kbd>+<kbd>F</kbd>
+  on the map; the map turns to the island.
+- **Read and tick** in the panel beside the house, and open the editor with <kbd>Ctrl</kbd>+<kbd>E</kbd>.
+- **Send out a boat.** *Add task* asks for a text and a date. In the note it is one ordinary line, which you can also type
+  yourself:
+
+  ```md
+  - [ ] Call the harbour office 📅 2027-03-14
+  ```
+
+- **Rename and move without breaking links.** Wiki links and Markdown links to the note follow, and links in the note that
+  moves keep working. You see how many notes change before it happens.
+
+<kbd>F1</kbd> on the map explains every sign and lists the keys. <kbd>Ctrl</kbd>+<kbd>P</kbd> opens the command palette.
+
+A topic is normally a folder: `Garden/Beds.md` is a house on the island *Garden*. Notes in no folder stand together on an
+island of their own.
+
 ## Your files stay yours
 
 Notepelago opens an ordinary folder of `.md` files, including an existing Obsidian vault. There is no import, no database
@@ -43,12 +63,16 @@ and no account.
 
 - **Nothing is overwritten silently.** Every save checks that the file is still the one you opened. If another program
   changed it, you choose which version stays.
-- **Earlier versions are kept.** Before a file is overwritten, renamed or deleted, a copy goes to a recovery folder
-  outside your notes (up to 50 per file, for 30 days). Deleted notes go to the recycle bin.
+- **Earlier versions are kept.** Before a file is renamed or deleted, and at most every 5 minutes while you write, a copy
+  goes to a recovery folder outside your notes (up to 50 per file, for 30 days). Removing a large part of a text or a change
+  by another program always keeps one. Deleted notes go to the recycle bin, and *File recovery* in the command palette
+  lists them too.
+- **Text that cannot be saved is not lost.** While a conflict or a locked file is waiting for you, what you type is copied
+  to file recovery every few seconds.
 - **It works offline.** The app blocks its own network access. A web link in a note opens in your browser when you click it.
 
-The editor understands wiki links, embeds, callouts, properties, tags, backlinks, templates and daily notes. The interface
-is in English or Turkish.
+The editor understands wiki links, embeds, callouts, properties, tags, backlinks, templates and daily notes. In an
+Obsidian vault it uses the daily note and template folders you have set there. The interface is in English or Turkish.
 
 ## Install
 
@@ -108,7 +132,8 @@ Folders and tasks work without setup. If your notes follow their own conventions
 
 - The only installer is for Windows, and it is not signed. The automated tests also run on Linux; macOS has not been tested.
 - There is no sync, no mobile app and no automatic update.
-- It does not run Obsidian plugins. Canvas files open as a read only list of their cards.
+- It does not run Obsidian plugins, and it shows math, Mermaid diagrams and links to single blocks (`^id`) as plain text.
+  Pictures are shown but cannot be pasted in. Only files ending in `.md` are notes. Canvas files open as a read only list of their cards.
 - The map needs WebGL 2. Without it you get a list of topics, and reading and editing work as usual.
 - One island with thousands of notes takes long to build: about 15 seconds for 1,500 notes and 40 for 5,000 on my computer.
   Folders that hold a few hundred notes each are no problem.
