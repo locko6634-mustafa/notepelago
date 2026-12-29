@@ -705,3 +705,34 @@ test('a locked file is reported at once: trying again later has to compare the t
   assert.equal((await v.write('held.md', 'mine\n', sha)).code, 'conflict');
   assert.equal(await fsp.readFile(path.join(ROOT, 'held.md'), 'utf8'), 'theirs\n');
 });
+
+test('a note another program saves while the new text is being written is not replaced', async (t) => {
+  let theirs = null;
+  const file = path.join(ROOT, 'instant.md');
+  const v = openVault(t, { hooks: { writeTemp: async (fh, data) => { await fh.writeFile(data); if (theirs) await fsp.writeFile(file, theirs); } } });
+  const { sha256: first } = await v.create('instant.md', 'a\n');
+  theirs = 'theirs\n';
+  const r = await v.write('instant.md', 'mine\n', first);
+  assert.deepEqual([r.code, r.current?.content, r.current?.sha256], ['conflict', 'theirs\n', sha('theirs\n')]);
+  assert.equal(await fsp.readFile(file, 'utf8'), 'theirs\n');
+  assert.equal((await fsp.readdir(ROOT)).some((n) => n.endsWith('.tmp')), false);
+});
+
+test('rename: a file that appears under the new name meanwhile is not replaced', async (t) => {
+  const v = openVault(t, { hooks: { beforeMove: () => fsp.writeFile(path.join(ROOT, 'late/new.md'), 'theirs\n') } });
+  await v.create('late/old.md', 'mine\n');
+  assert.equal((await v.rename('late/old.md', 'late/new.md', { updateLinks: true })).code, 'exists');
+  assert.equal(await fsp.readFile(path.join(ROOT, 'late/new.md'), 'utf8'), 'theirs\n');
+  assert.equal(await fsp.readFile(path.join(ROOT, 'late/old.md'), 'utf8'), 'mine\n');
+});
+
+test('rename: a link update keeps what another program writes at the same time', async (t) => {
+  let once = true;
+  const file = path.join(ROOT, 'both/b.md');
+  const v = openVault(t, { hooks: { beforeLinkWrite: async () => { if (once) { once = false; await fsp.writeFile(file, '[[both-n]] theirs\n'); } } } });
+  await v.create('both/both-n.md', '# N\n');
+  await v.create('both/b.md', '[[both-n]]\n');
+  const r = await v.rename('both/both-n.md', 'both/both-m.md', { updateLinks: true });
+  assert.deepEqual([r.updatedFiles, r.failedFiles], [['both/b.md'], []]);
+  assert.equal(await fsp.readFile(file, 'utf8'), '[[both-m]] theirs\n');
+});

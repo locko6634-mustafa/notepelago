@@ -227,7 +227,12 @@ function createVault(opts) {
     }
   }
 
-  async function atomicWrite(abs, data, { exclusive = false } = {}) {
+  const changed = (cur, mtimeMs) => Object.assign(new VaultError('conflict', 'File changed on disk'), {
+    extra: { current: { content: cur.toString('utf8'), sha256: sha256(cur), mtime: Math.round(mtimeMs) } },
+  });
+
+  /** expected: the bytes this write was decided on. Another program may have saved while the new file was being prepared. */
+  async function atomicWrite(abs, data, { exclusive = false, expected = null } = {}) {
     const dir = path.dirname(abs);
     const tmp = path.join(dir, `.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`);
     const fh = await fsp.open(tmp, 'wx', 0o644);
@@ -249,6 +254,10 @@ function createVault(opts) {
       } else {
         const st = await lstatOrNull(abs);
         if (st) await fsp.chmod(tmp, st.mode & 0o7777).catch(() => {});
+        if (expected) {                       // last step before the replace, to leave no time in between
+          const cur = await fsp.readFile(abs);
+          if (!cur.equals(expected)) throw changed(cur, (await fsp.stat(abs)).mtimeMs);
+        }
         await (hooks.replace || fsp.rename)(tmp, abs);
       }
     } catch (err) {
@@ -419,11 +428,7 @@ function createVault(opts) {
       if (!st.isFile()) fail('invalid', 'Not a file');
       const cur = await fsp.readFile(p.abs);
       const curSha = sha256(cur);
-      if (curSha !== expectedSha256) {
-        throw Object.assign(new VaultError('conflict', 'File changed on disk'), {
-          extra: { current: { content: cur.toString('utf8'), sha256: curSha, mtime: Math.round(st.mtimeMs) } },
-        });
-      }
+      if (curSha !== expectedSha256) throw changed(cur, st.mtimeMs);
       if (!isUtf8(cur)) fail('read-only', `Not UTF-8: ${p.rel}`);
       if (cur.equals(data)) return { sha256: curSha, mtime: Math.round(st.mtimeMs) };
       // Force a version when asked to, or when another program wrote the content now on disk.
@@ -431,7 +436,7 @@ function createVault(opts) {
       await snapshot(p.rel, p.abs, { force: forceSnap || external });
       await keepPeak(p.rel, cur, data);
       markOwn(p.rel);
-      await atomicWrite(p.abs, data);
+      await atomicWrite(p.abs, data, { expected: cur });
     }
     const sha = sha256(data);
     lastWritten.set(p.rel, sha);
@@ -474,7 +479,8 @@ function createVault(opts) {
     await assertWritable(a.rel, a.abs);
     if (isReadOnly(b.rel)) fail('read-only', `Read-only target: ${b.rel}`);
     // The target must not exist, unless it is the same file under another letter case.
-    if ((await lstatOrNull(b.abs)) && !(await sameFile(a, b))) fail('exists', 'Target already exists');
+    const assertFree = async () => { if ((await lstatOrNull(b.abs)) && !(await sameFile(a, b))) fail('exists', 'Target already exists'); };
+    await assertFree();
 
     const before = (await walk(root, '')).filter((f) => f.type === 'file').map((f) => f.path);
     const moves = new Map();
@@ -514,6 +520,8 @@ function createVault(opts) {
     await snapshotTree(a.rel, a.abs);
     await fsp.mkdir(path.dirname(b.abs), { recursive: true });
     for (const x of [a.rel, b.rel, ...moves.keys(), ...moves.values()]) { markOwn(x); quiet.set(x, now()); }
+    if (hooks.beforeMove) await hooks.beforeMove();
+    await assertFree();              // reading the notes took a while, and a rename would replace a file that is new here
     await fsp.rename(a.abs, b.abs);
 
     // The move is done: errors no longer stop the operation.
@@ -528,7 +536,7 @@ function createVault(opts) {
     const failedFiles = [];
     for (const [oldF, cur] of plan) {
       try {
-        await inTurn(cur, async () => {     // a save of the same note waits, and then sees that the file has changed
+        const update = () => inTurn(cur, async () => {     // a save of the same note waits, and then sees that the file has changed
           const abs = path.join(root, ...cur.split('/'));
           const buf = await fsp.readFile(abs);
           const next = rewrite(buf.toString('utf8'), oldF);
@@ -537,10 +545,12 @@ function createVault(opts) {
           await snapshot(cur, abs, { force: true });
           markOwn(cur);
           const data = Buffer.from(next, 'utf8');
-          await atomicWrite(abs, data);
+          await atomicWrite(abs, data, { expected: buf });
           lastWritten.set(cur, sha256(data));
           updatedFiles.push(cur);
         });
+        // Changed by another program just now: once more, with the new text.
+        await update().catch((err) => { if (errCode(err) !== 'conflict') throw err; return update(); });
       } catch (err) {
         failedFiles.push({ path: cur, code: errCode(err) });
       }

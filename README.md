@@ -138,6 +138,8 @@ Folders and tasks work without setup. If your notes follow their own conventions
 - The map needs WebGL 2. Without it you get a list of topics, and reading and editing work as usual.
 - One island with thousands of notes takes long to build: about 15 seconds for 1,500 notes and 40 for 5,000 on my computer.
   Folders that hold a few hundred notes each are no problem.
+- Every save compares the file once more right before it is replaced. If another program saves the same note in that very
+  instant, about a millisecond, its text can still be replaced.
 - Files must be UTF-8. Others open read only.
 - `mapRules` can only be changed in the settings file, not in the app.
 

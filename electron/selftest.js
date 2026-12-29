@@ -117,8 +117,9 @@ async function folderTests({ win, root, guard, reloadUi }, check) {
   await js("import('/js/notes/index.js').then((m) => m.openWorkspace({ path: 'Self test/third.md' })).then(() => true)");
   await js(until("document.querySelector('.cm-content')"));
   await js("document.querySelector('.cm-content').focus()");
-  fs.appendFileSync(path.join(root, 'Self test', 'third.md'), 'from another program\n');
+  // typed first: a change from outside is loaded at once when nothing is unsaved, and then there is no conflict
   await win.webContents.insertText('mine only ');
+  fs.appendFileSync(path.join(root, 'Self test', 'third.md'), 'from another program\n');
   await js(until("document.querySelector('.nv-strip[data-kind=conflict]')"));
   const draft = await js(`(async () => {
     const { vault } = window.notepelago;

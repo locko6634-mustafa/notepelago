@@ -530,7 +530,11 @@ export function createNoteView(container, ctx) {
   async function resolveConflict(choice) {
     if (!st.conflict) return;
     if (choice === 'disk') {
-      await ses.backup(docText(), { typing: true }); // your own text stays in file recovery
+      // your own text stays in file recovery
+      if (!(await ses.backup(docText(), { typing: true }))) {
+        showStrip('error', { tone: 'error', text: t('The recovery copy could not be written, so the text was kept.') });
+        return;
+      }
       const text = ses.takeDisk();
       if (text == null) return;
       hideStrip('conflict');
