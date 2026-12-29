@@ -17,16 +17,19 @@ const md = new MarkdownIt({ html: true });
 /** Runs fn on the text outside code blocks and inline code, and joins the result. */
 export function mapOutsideCode(text, fn) {
   // The Markdown parser says which lines are code and where a paragraph, heading or table row begins and ends.
-  const lines = text.split(/(?<=\r\n|\r(?!\n)|\n)/);
+  // Properties at the top are not Markdown and hold no code.
+  const top = /^\ufeff?(?:---[ \t]*\r?\n(?:[^\n]*\n){0,400}?(?:---|\.\.\.)[ \t]*(?:\r?\n|$))?/.exec(text)[0];
+  const body = text.slice(top.length);
+  const lines = body.split(/(?<=\r\n|\r(?!\n)|\n)/);
   const tokens = [];
-  md.block.parse(text.replace(/\r\n?/g, '\n').replaceAll('\0', '\ufffd'), md, {}, tokens);
+  md.block.parse(body.replace(/\r\n?/g, '\n').replaceAll('\0', '\ufffd'), md, {}, tokens);
   const code = new Set();
   const edges = new Set();
   for (const { type, map } of tokens) {
-    if (type === 'fence' || type === 'code_block') for (let i = map[0]; i < map[1]; i += 1) code.add(i);
+    if (type === 'fence' || (type === 'code_block' && !inFootnote(lines, map[0]))) for (let i = map[0]; i < map[1]; i += 1) code.add(i);
     else if (map) edges.add(map[0]).add(map[1]);
   }
-  let out = '';
+  let out = top && fn(top);
   let prose = '';
   const flush = () => { out += mapOutsideInlineCode(prose, fn); prose = ''; };
   lines.forEach((line, i) => {
@@ -35,6 +38,13 @@ export function mapOutsideCode(text, fn) {
   });
   flush();
   return out;
+}
+
+/** Later paragraphs of a footnote are indented by four spaces, which is code everywhere else. */
+function inFootnote(lines, at) {
+  let i = at - 1;
+  while (i >= 0 && /^(?:\s|$)/.test(lines[i])) i -= 1;
+  return i >= 0 && /^\[\^[^\]]+\]:/.test(lines[i]);
 }
 
 /** Inline code can run over several lines of one paragraph. A run of ` without a partner is ordinary text. */

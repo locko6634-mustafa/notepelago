@@ -67,6 +67,10 @@ test('code is left alone, text around it is not', () => {
     ['```\n    ```\n[[a]]\n```\n\n[[b]]', ['b']],
     ['para\n\n    ```\n    x\n\nthen [[b]]', ['b']],
     ['# a ` b\ntext [[b]] ` c', ['b']],
+    ['[^1]: note\n\n    more [[a]]\n\nend\n\n    [[b]]', ['a']],
+    ['---\n# comment\n    - "[[a]]"\n---\n[[b]]', ['a', 'b']],
+    ['\ufeff```\n[[a]]\n```\n[[b]]', ['b']],
+    ['---\n\n    [[a]]\n\n[[b]]', ['b']],
     ['- > ```\n  > [[a]]\n  > ```\n  > [[b]]', ['b']],
     ['one\rtwo\r\n```\r[[a]]\r```\r[[b]]', ['b']],
   ]) assert.deepEqual([...seen(text).matchAll(/\[\[(\w)\]\]/g)].map((m) => m[1]), found, text);

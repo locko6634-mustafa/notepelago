@@ -227,17 +227,6 @@ function createVault(opts) {
     }
   }
 
-  /** On Windows a virus scanner or sync program can hold a file for a moment right after it was written. */
-  async function replace(tmp, abs) {
-    for (const pause of [40, 120, 400, 0]) {
-      try { return await (hooks.replace || fsp.rename)(tmp, abs); } catch (err) {
-        if (!pause || !['EPERM', 'EACCES', 'EBUSY'].includes(err.code)) throw err;
-        await new Promise((r) => setTimeout(r, pause));
-      }
-    }
-    return undefined;
-  }
-
   async function atomicWrite(abs, data, { exclusive = false } = {}) {
     const dir = path.dirname(abs);
     const tmp = path.join(dir, `.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`);
@@ -260,7 +249,7 @@ function createVault(opts) {
       } else {
         const st = await lstatOrNull(abs);
         if (st) await fsp.chmod(tmp, st.mode & 0o7777).catch(() => {});
-        await replace(tmp, abs);
+        await (hooks.replace || fsp.rename)(tmp, abs);
       }
     } catch (err) {
       await fsp.unlink(tmp).catch(() => {});

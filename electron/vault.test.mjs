@@ -695,13 +695,13 @@ test('search: an expression that never ends is stopped, others work', async (t) 
   fs.rmSync(path.join(ROOT, 'regex.md'));
 });
 
-test('a file that another program holds for a moment is saved, one that stays locked is reported', async (t) => {
-  let busy = 2;
-  const v = openVault(t, { hooks: { replace: async (a, b) => { if (busy-- > 0) throw failWith('EPERM'); return fsp.rename(a, b); } } });
+test('a locked file is reported at once: trying again later has to compare the text on disk again', async (t) => {
+  let tries = 0;
+  const v = openVault(t, { hooks: { replace: async () => { tries += 1; throw failWith('EPERM'); } } });
   const { sha256: sha } = await v.create('held.md', 'a\n');
-  const r = await v.write('held.md', 'b\n', sha);
-  assert.equal(r.ok, true, r.message);
-  busy = 99;
-  assert.equal((await v.write('held.md', 'c\n', r.sha256)).ok, false);
-  assert.equal(await fsp.readFile(path.join(ROOT, 'held.md'), 'utf8'), 'b\n');
+  assert.equal((await v.write('held.md', 'mine\n', sha)).ok, false);
+  assert.equal(tries, 1);
+  await fsp.writeFile(path.join(ROOT, 'held.md'), 'theirs\n');
+  assert.equal((await v.write('held.md', 'mine\n', sha)).code, 'conflict');
+  assert.equal(await fsp.readFile(path.join(ROOT, 'held.md'), 'utf8'), 'theirs\n');
 });
