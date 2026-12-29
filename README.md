@@ -77,7 +77,7 @@ your date format if it is made of `YYYY`, `MM` and `DD`. The interface is in Eng
 
 ## Install
 
-**Windows 10 and 11:** download `Notepelago-Setup-1.0.0.exe` from the
+**Windows 10 and 11:** download `Notepelago-Setup-1.1.0.exe` from the
 [latest release](https://github.com/locko6634-mustafa/notepelago/releases/latest) and run it. You do not need Node.js or
 anything else.
 

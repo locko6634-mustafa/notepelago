@@ -1,6 +1,6 @@
 {
   "name": "notepelago",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Your Markdown notes as a 3D archipelago: every topic is an island, every note is a house that stays where it is.",
   "main": "electron/main.js",
   "scripts": {
