@@ -114,10 +114,11 @@ if (mode === 'before') {
   fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({ vaultPath: vault, language: 'tr' }));
   const app = await start(9333);
   await app.map();
-  await app.type('Mine.md', 'written in 1.0.0 ');
-  await wait(4000);
-  await app.js("window.notepelago.settings.set({ bookmarks: ['Mine.md'] })").then((r) => console.log('bookmarks:', JSON.stringify(r?.ok ?? r)));
   await app.js("window.notepelago.vault.read('Mine.md').then((n) => window.notepelago.vault.rename('Mine.md', 'Mine 2.md', { updateLinks: true }))");
+  await wait(4000);
+  await app.type('Mine 2.md', 'written in 1.0.0 ');
+  await wait(4000);
+  await app.js("window.notepelago.settings.set({ bookmarks: ['Mine 2.md'] })").then((r) => console.log('bookmarks:', JSON.stringify(r?.ok ?? r)));
   await wait(4000);
   await app.shot('v100');
   await app.close();
