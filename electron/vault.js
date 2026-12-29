@@ -212,6 +212,8 @@ function createVault(opts) {
 
   // ------------------------------------------------------------ writing
   function markOwn(rel) { own.set(rel, now()); }
+  /** Nothing was written, so what happens to the file now is the other program's doing. */
+  const notOwn = (rel) => (err) => { own.delete(rel); throw err; };
 
   // Exclusive create without hard links. Not atomic, but 'wx' never touches an existing file.
   async function writeNew(abs, data) {
@@ -436,7 +438,7 @@ function createVault(opts) {
       await snapshot(p.rel, p.abs, { force: forceSnap || external });
       await keepPeak(p.rel, cur, data);
       markOwn(p.rel);
-      await atomicWrite(p.abs, data, { expected: cur });
+      await atomicWrite(p.abs, data, { expected: cur }).catch(notOwn(p.rel));
     }
     const sha = sha256(data);
     lastWritten.set(p.rel, sha);
@@ -545,7 +547,7 @@ function createVault(opts) {
           await snapshot(cur, abs, { force: true });
           markOwn(cur);
           const data = Buffer.from(next, 'utf8');
-          await atomicWrite(abs, data, { expected: buf });
+          await atomicWrite(abs, data, { expected: buf }).catch(notOwn(cur));
           lastWritten.set(cur, sha256(data));
           updatedFiles.push(cur);
         });
