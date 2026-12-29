@@ -401,7 +401,7 @@ export function createNoteView(container, ctx) {
   function scheduleBackup() {
     if (timers.backup) return;
     schedule('backup', BACKUP_MS, () => {
-      if (dirty && (st.conflict || st.deleted || st.lastError)) ses.backup(docText(), { draft: true });
+      if (dirty && (st.conflict || st.deleted || st.lastError)) ses.backup(docText(), { typing: true });
     });
   }
 
@@ -530,6 +530,7 @@ export function createNoteView(container, ctx) {
   async function resolveConflict(choice) {
     if (!st.conflict) return;
     if (choice === 'disk') {
+      await ses.backup(docText(), { typing: true }); // your own text stays in file recovery
       const text = ses.takeDisk();
       if (text == null) return;
       hideStrip('conflict');
@@ -765,14 +766,12 @@ export function createNoteView(container, ctx) {
 
   function onTaskToggle(line, checked) {
     if (st.readOnly) return;
-    const n = line + 1;
-    if (n < 1 || n > cm.state.doc.lines) return;
-    if (readingText !== docText()) return renderReading(); // the box belongs to an older text: line numbers may have moved
-    const l = cm.state.doc.line(n);
-    const next = setTaskAtLine(l.text, 0, checked);
-    if (next === l.text) return;
-    const d = diffRange(l.text, next);
-    cm.dispatch({ changes: { from: l.from + d.from, to: l.from + d.to, insert: d.insert }, userEvent: 'input.task' });
+    const now = docText();
+    if (readingText !== now) return renderReading(); // the box belongs to an older text: line numbers may have moved
+    const next = setTaskAtLine(now, line, checked);
+    const d = diffRange(now, next);
+    if (!d) return;
+    cm.dispatch({ changes: d, userEvent: 'input.task' });
     readingText = docText(); // the lines are the same, so the next box can be clicked at once
   }
 

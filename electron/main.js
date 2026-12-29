@@ -180,7 +180,8 @@ function openFolder(root) {
     readOnly: normalizeRules(settings.get().mapRules).readOnly,
     trash: (abs) => shell.trashItem(abs),
   });
-  settings.useFolder(folderId(root), obsidianDefaults(root));
+  const { vaultPath } = settings.get();
+  settings.useFolder(folderId(root), obsidianDefaults(root), folderId(typeof vaultPath === 'string' && vaultPath ? expandHome(vaultPath) : root));
   current?.vault.close();
   clearTimeout(quietTimer);
   current = { root, vault, layout: createLayoutStore(inProfile('layout.json'), root), graph: graphFile(root) };

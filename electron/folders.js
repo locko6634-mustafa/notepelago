@@ -35,13 +35,14 @@ function obsidianDefaults(root) {
   const template = vaultFolder(daily.template);
   const format = typeof daily.format === 'string' ? daily.format.trim() : '';
   const values = {
-    dailyFolder: vaultFolder(daily.folder),
+    // no folder means the top of the vault
+    dailyFolder: Object.keys(daily).length ? vaultFolder(daily.folder || '/') : undefined,
     dailyFormat: format.includes('YYYY') && DAY_FORMAT.test(format) ? format : undefined,
     dailyTemplate: template && (/\.md$/i.test(template) ? template : `${template}.md`),
     templatesFolder: vaultFolder(read('templates.json').folder),
     newNoteFolder: app.newFileLocation === 'folder' ? vaultFolder(app.newFileFolderPath) : undefined,
   };
-  return Object.fromEntries(Object.entries(values).filter(([, v]) => v));
+  return Object.fromEntries(Object.entries(values).filter(([key, v]) => v || (key === 'dailyFolder' && v === '')));
 }
 
 /** The app keeps its own files out of the notes, so neither may contain the other. */

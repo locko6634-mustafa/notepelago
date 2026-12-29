@@ -78,3 +78,12 @@ test('daily note and template folders of an Obsidian vault are used', () => {
   fs.writeFileSync(path.join(root, '.obsidian', 'templates.json'), 'null');
   assert.deepEqual(obsidianDefaults(root), {});
 });
+
+test('values of version 1.0 go to the folder they were made for, also when another one opens first', () => {
+  const s = open('{"vaultPath":"/x","dailyFolder":"log","bookmarks":["x.md"]}');
+  s.useFolder('y', {}, 'x');
+  assert.deepEqual(s.get(), { ok: true, vaultPath: '/x' });
+  s.set({ vaultPath: '/y' });
+  s.useFolder('x', {}, 'y');
+  assert.deepEqual([s.get().dailyFolder, s.get().bookmarks], ['log', ['x.md']]);
+});

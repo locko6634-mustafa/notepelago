@@ -9,7 +9,6 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { Worker } = require('node:worker_threads');
-const { createLinkRewriter } = require('../js/graph/links.js');
 
 const MAX_READ = 5 * 1024 * 1024;
 const TEXT_EXT = new Set(['md', 'markdown', 'txt', 'canvas', 'json', 'py', 'sh', 'js', 'mjs', 'cjs', 'ts',
@@ -228,6 +227,17 @@ function createVault(opts) {
     }
   }
 
+  /** On Windows a virus scanner or sync program can hold a file for a moment right after it was written. */
+  async function replace(tmp, abs) {
+    for (const pause of [40, 120, 400, 0]) {
+      try { return await (hooks.replace || fsp.rename)(tmp, abs); } catch (err) {
+        if (!pause || !['EPERM', 'EACCES', 'EBUSY'].includes(err.code)) throw err;
+        await new Promise((r) => setTimeout(r, pause));
+      }
+    }
+    return undefined;
+  }
+
   async function atomicWrite(abs, data, { exclusive = false } = {}) {
     const dir = path.dirname(abs);
     const tmp = path.join(dir, `.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`);
@@ -250,7 +260,7 @@ function createVault(opts) {
       } else {
         const st = await lstatOrNull(abs);
         if (st) await fsp.chmod(tmp, st.mode & 0o7777).catch(() => {});
-        await fsp.rename(tmp, abs);
+        await replace(tmp, abs);
       }
     } catch (err) {
       await fsp.unlink(tmp).catch(() => {});
@@ -299,12 +309,16 @@ function createVault(opts) {
   }
 
   const peaks = new Map();                            // rel -> longest content since a version was last kept for it
-  /** Versions are 5 minutes apart. When much of a text goes away, its longest form in between is kept as well. */
+  /** Versions are 5 minutes apart. When much of a text goes away, its longest and its last form are kept as well. */
   async function keepPeak(rel, cur, next) {
     const known = peaks.get(rel);
     const peak = known && known.length >= cur.length ? known : cur;
     peaks.delete(rel);
-    if (next.length < peak.length * 0.7) { await keepBytes(rel, peak, true); return; }
+    if (next.length < peak.length * 0.7) {
+      await keepBytes(rel, peak, true);
+      if (cur.length > next.length) await keepBytes(rel, cur, true);
+      return;
+    }
     peaks.set(rel, peak);
     if (peaks.size > 20) peaks.delete(peaks.keys().next().value);
   }
@@ -486,7 +500,7 @@ function createVault(opts) {
     if (!(await canWrite(path.dirname(a.abs))) || !(await fsWritable(b.abs))) blocked.push(a.rel);
     const plan = [];                 // [oldF, curAfterMove]
     const skippedFiles = [];         // read-only by rule, or not UTF-8: left alone
-    const rewrite = updateLinks || dryRun ? createLinkRewriter(before, moves) : null;
+    const rewrite = updateLinks || dryRun ? require('../js/graph/link-rewrite.js').createLinkRewriter(before, moves) : null;
     if (rewrite) {
       await eachFile(before.filter((f) => f.toLowerCase().endsWith('.md')), async (oldF) => {
         const abs = path.join(root, ...oldF.split('/'));
@@ -688,19 +702,20 @@ function createVault(opts) {
     return { results: results.slice(0, limit), truncated: results.length >= limit };
   }
 
-  const drafts = new Map();                           // rel -> version that the next draft replaces
+  const drafts = new Map();                           // rel -> { draft, id }: version that the next draft replaces
   /**
    * Keeps text that could not be saved as a version of the file, so that file recovery lists it.
-   * draft: the text is still being typed; the next draft of the same file takes the place of this one.
+   * draft: the text is still being typed; the next copy with the same draft name takes the place of this one.
    */
-  const keep = (rel, content, { draft = false } = {}) => inTurn(rel, async () => {
+  const keep = (rel, content, { draft = '' } = {}) => inTurn(rel, async () => {
     const p = await resolve(rel);
     if (typeof content !== 'string' || !TEXT_EXT.has(extOf(p.rel))) fail('invalid', 'Not a text file');
     const before = await listSnaps(p.rel);
     const id = await keepBytes(p.rel, Buffer.from(content, 'utf8'), true);
-    const old = drafts.get(p.rel);
+    const last = drafts.get(p.rel);
+    const old = draft && last?.draft === draft ? last.id : '';
     if (old && old !== id) await fsp.unlink(path.join(snapDir(p.rel), `${old}.md`)).catch(() => {});
-    if (draft && (id === old || !before.includes(id))) drafts.set(p.rel, id);
+    if (draft && (id === old || !before.includes(id))) drafts.set(p.rel, { draft, id });
     else drafts.delete(p.rel);
     return { id };
   });

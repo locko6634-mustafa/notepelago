@@ -459,7 +459,8 @@ test('recovery: content from another program is always kept, within 5 minutes to
   await fsp.writeFile(path.join(ROOT, rel), 'OUTSIDE\n');  // another program
   r = await vault.read(rel);
   assert.equal(r.content, 'OUTSIDE\n');
-  assert.equal((await vault.write(rel, 'C\n', r.sha256)).ok, true);
+  const w = await vault.write(rel, 'C\n', r.sha256);
+  assert.equal(w.ok, true, `${w.code}: ${w.message}`);
   const contents = await contentsOf(vault, rel);
   assert.ok(contents.includes('OUTSIDE\n'), `outside content must be kept: ${JSON.stringify(contents)}`);
 });
@@ -655,18 +656,23 @@ test('recovery: text that was typed and removed within 5 minutes is kept', async
   const { versions } = await v.history('peak.md');
   const texts = await Promise.all(versions.map(async (x) => (await v.readVersion('peak.md', x.id)).content));
   assert.ok(texts.includes(long));
+  // the text just before the removal is kept too, even when an earlier one was longer
+  for (const text of [long, 'another paragraph of nearly this length\n', '']) ({ sha256: sha } = await v.write('peak.md', text, sha));
+  const now = await Promise.all((await v.history('peak.md')).versions.map(async (x) => (await v.readVersion('peak.md', x.id)).content));
+  assert.ok(now.includes('another paragraph of nearly this length\n'));
   assert.ok(versions.length <= 3, `one version per change would push the old ones out: ${versions.length}`);
 });
 
 test('recovery: drafts replace each other, a decision keeps its own copy, lost files are listed', async (t) => {
   const v = openVault(t);
   await v.create('gone/x.md', 'on disk\n');
-  for (const text of ['one', 'one two', 'one two three']) assert.equal((await v.keep('gone/x.md', text, { draft: true })).ok, true);
+  for (const text of ['one', 'one two', 'one two three']) assert.equal((await v.keep('gone/x.md', text, { draft: 'one' })).ok, true);
   assert.equal((await v.history('gone/x.md')).versions.length, 1);
   await v.keep('gone/x.md', 'one two three');
-  await v.keep('gone/x.md', 'later', { draft: true });
+  await v.keep('gone/x.md', 'later', { draft: 'one' });
+  await v.keep('gone/x.md', 'another conflict', { draft: 'two' });
   const { versions } = await v.history('gone/x.md');
-  assert.deepEqual(await Promise.all(versions.map(async (x) => (await v.readVersion('gone/x.md', x.id)).content)), ['later', 'one two three']);
+  assert.deepEqual(await Promise.all(versions.map(async (x) => (await v.readVersion('gone/x.md', x.id)).content)), ['another conflict', 'later', 'one two three']);
   assert.ok(!(await v.lost()).files.some((f) => f.path === 'gone/x.md'));
   fs.rmSync(path.join(ROOT, 'gone/x.md'));
   assert.ok((await v.lost()).files.some((f) => f.path === 'gone/x.md'));
@@ -687,4 +693,15 @@ test('search: an expression that never ends is stopped, others work', async (t) 
   assert.equal((await v.search('(', { regex: true })).code, 'invalid');
   assert.equal((await v.search('(a+)+$', { regex: true })).code, 'timeout');
   fs.rmSync(path.join(ROOT, 'regex.md'));
+});
+
+test('a file that another program holds for a moment is saved, one that stays locked is reported', async (t) => {
+  let busy = 2;
+  const v = openVault(t, { hooks: { replace: async (a, b) => { if (busy-- > 0) throw failWith('EPERM'); return fsp.rename(a, b); } } });
+  const { sha256: sha } = await v.create('held.md', 'a\n');
+  const r = await v.write('held.md', 'b\n', sha);
+  assert.equal(r.ok, true, r.message);
+  busy = 99;
+  assert.equal((await v.write('held.md', 'c\n', r.sha256)).ok, false);
+  assert.equal(await fsp.readFile(path.join(ROOT, 'held.md'), 'utf8'), 'b\n');
 });

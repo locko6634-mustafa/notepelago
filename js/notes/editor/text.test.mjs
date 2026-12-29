@@ -166,3 +166,9 @@ test('a task goes to the end of the note and nothing else changes', () => {
   assert.equal(appendTask('- [ ] a\n', 'b', ''), '- [ ] a\n- [ ] b\n');
   assert.equal(appendTask('text  \n\n\n', 'b', ''), 'text  \n\n\n- [ ] b\n');
 });
+
+test('a task goes before a code block that is never closed; a box is found after a single \\r', () => {
+  assert.equal(appendTask('# A\n\n```js\nx', 'b', ''), '# A\n\n- [ ] b\n\n```js\nx');
+  assert.equal(appendTask('```\nx\n```\n', 'b', ''), '```\nx\n```\n\n- [ ] b\n');
+  assert.equal(setTaskAtLine('a\rb\n- [ ] one\r\n- [ ] two', 2, true), 'a\rb\n- [x] one\r\n- [ ] two');
+});

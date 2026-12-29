@@ -35,8 +35,10 @@ function fakeVault(files) {
       return { ok: true, sha256: sha(content) };
     },
     kept: new Map(),
-    async keep(p, content) {
+    drafts: [],
+    async keep(p, content, opts) {
       v.kept.set(p, content);
+      v.drafts.push(opts?.draft);
       return { ok: true };
     },
   };
@@ -237,4 +239,21 @@ test('a file that cannot be read is marked, until it can be read', async () => {
   v.store.set('b.md', 'B\n');
   assert.equal(ses.external(await ses.read('b.md'), '').kind, 'reload');
   assert.equal(ses.state.unread, false);
+});
+
+test('copies made while typing share a name until the problem is solved', async () => {
+  const v = fakeVault({ 'a.md': 'A\n' });
+  const ses = createDocSession({ vault: v });
+  ses.commit('a.md', await ses.read('a.md'));
+  const collide = async (text) => {
+    v.store.set('a.md', `${text} from outside\n`);
+    assert.equal((await ses.save(text)).code, 'conflict');
+    await ses.backup(text, { typing: true });
+    await ses.backup(`${text} more`, { typing: true });
+  };
+  await collide('one');
+  ses.takeDisk();
+  await collide('two');
+  const [a, b, c, d] = v.drafts;
+  assert.ok(a && a === b && c === d && a !== c);
 });

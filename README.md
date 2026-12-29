@@ -72,7 +72,8 @@ and no account.
 - **It works offline.** The app blocks its own network access. A web link in a note opens in your browser when you click it.
 
 The editor understands wiki links, embeds, callouts, properties, tags, backlinks, templates and daily notes. In an
-Obsidian vault it uses the daily note and template folders you have set there. The interface is in English or Turkish.
+Obsidian vault it uses the daily note and template folders you have set there, and
+your date format if it is made of `YYYY`, `MM` and `DD`. The interface is in English or Turkish.
 
 ## Install
 

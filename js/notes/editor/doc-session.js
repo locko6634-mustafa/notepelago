@@ -23,6 +23,7 @@ export function createDocSession({ vault }) {
     lastError: null, // { code, message }
   };
   let saving = null;
+  let draft = ''; // name of the recovery copy while one problem lasts
   let turn = 0; // the latest switchTo() wins
 
   const isDirty = (text) => text !== s.savedText;
@@ -39,6 +40,7 @@ export function createDocSession({ vault }) {
   /** Loads the result of read() into this session; returns the editor text. */
   function commit(path, res) {
     s.path = path;
+    draft = '';
     s.conflict = null;
     s.deleted = false;
     s.lastError = null;
@@ -100,6 +102,7 @@ export function createDocSession({ vault }) {
       s.deleted = false;
       s.conflict = null;
       s.lastError = null;
+      draft = '';
       return { ok: true, wrote: true };
     }
     const code = res?.code || 'io';
@@ -160,12 +163,13 @@ export function createDocSession({ vault }) {
 
   /**
     * Keeps a copy of the text in file recovery (last resort). Returns whether that worked.
-    * draft: a copy while the text cannot be saved; the next draft replaces it.
+    * typing: a copy while the text cannot be saved; the next one replaces it until the problem is solved.
    */
-  async function backup(text, { draft = false } = {}) {
+  async function backup(text, { typing = false } = {}) {
     if (!s.path) return false;
+    if (typing) draft ||= `${Date.now()}-${Math.random()}`;
     try {
-      return !!(await vault.keep(s.path, encodeContent(text, s.format), { draft }))?.ok;
+      return !!(await vault.keep(s.path, encodeContent(text, s.format), typing ? { draft } : {}))?.ok;
     } catch {
       return false;
     }
@@ -186,6 +190,7 @@ export function createDocSession({ vault }) {
     }
     s.conflict = null;
     s.lastError = null;
+    draft = '';
     if (s.deleted) s.savedText = next;
     return { ok: true, text: next };
   }
@@ -199,6 +204,7 @@ export function createDocSession({ vault }) {
     s.savedText = dec.text;
     s.conflict = null;
     s.deleted = false;
+    draft = '';
     return dec.text;
   }
 

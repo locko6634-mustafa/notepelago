@@ -153,11 +153,27 @@ const TASK_RE = /^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX\-/])\](?=\s|$)/;
 /** Adds "- [ ] title 📅 day" to the end of a note: below a list that ends it, otherwise after an empty line. */
 export function appendTask(text, title, day) {
   const s = String(text ?? '');
+  const open = openFence(s);
+  if (open !== -1) return appendTask(s.slice(0, open), title, day) + '\n' + s.slice(open); // text in a code block is no task
   const body = s.trimEnd();
   const last = body.slice(body.lastIndexOf('\n') + 1);
   const breaks = s.slice(body.length).split('\n').length - 1; // what the note already ends with stays
   const wanted = !body ? 0 : LIST_RE.test(last) ? 1 : 2;
   return `${s}${'\n'.repeat(Math.max(0, wanted - breaks))}${taskLine(title, day)}\n`;
+}
+
+/** Where a code block starts that is never closed, or -1. */
+function openFence(text) {
+  let mark = '';
+  let start = -1;
+  let at = 0;
+  for (const line of text.split('\n')) {
+    const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(stripCR(line));
+    if (m && !mark && !(m[1][0] === '`' && m[2].includes('`'))) [mark, start] = [m[1], at];
+    else if (m && mark && m[1][0] === mark[0] && m[1].length >= mark.length && !m[2].trim()) mark = '';
+    at += line.length + 1;
+  }
+  return mark ? start : -1;
 }
 
 /** One task on one line; the date is written the way Obsidian Tasks does. */
@@ -167,13 +183,12 @@ const LIST_RE = /^(\s*(?:[-*+]|\d+[.)])\s+)/;
 
 /** Sets the task box on a line (0 based). Leaves the text alone when the line is not a task. */
 export function setTaskAtLine(text, line, checked) {
-  const lines = text.split('\n');
-  if (line < 0 || line >= lines.length) return text;
-  const m = TASK_RE.exec(lines[line]);
+  const parts = text.split(/(\r\n|\r|\n)/); // line, line end, line… A single \r ends a line in the reading view too.
+  const at = line * 2;
+  const m = line >= 0 && at < parts.length && TASK_RE.exec(parts[at]);
   if (!m) return text;
-  const mark = checked ? 'x' : ' ';
-  lines[line] = m[1] + '[' + mark + ']' + lines[line].slice(m[0].length);
-  return lines.join('\n');
+  parts[at] = `${m[1]}[${checked ? 'x' : ' '}]${parts[at].slice(m[0].length)}`;
+  return parts.join('');
 }
 
 /**

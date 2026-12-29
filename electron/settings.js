@@ -133,15 +133,15 @@ function createSettings(file) {
   return {
     get,
     set,
-    /** Another notes folder is open. Values that version 1.0 saved without a folder go to the first one that opens. */
-    useFolder(id, fromFolder = {}) {
+    /** Another notes folder is open. Values that version 1.0 saved without a folder go to `owner`, the folder it had open. */
+    useFolder(id, fromFolder = {}, owner = id) {
       folder = id;
       defaults = valid(fromFolder);
       const values = load();
       const old = Object.keys(values).filter((key) => FOLDER_KEYS.has(key));
       if (!old.length) return;
       cache = Object.fromEntries(Object.entries(values).filter(([key]) => !FOLDER_KEYS.has(key)));
-      cache.folders = { ...values.folders, [id]: { ...Object.fromEntries(old.map((key) => [key, values[key]])), ...values.folders?.[id] } };
+      cache.folders = { ...values.folders, [owner]: { ...Object.fromEntries(old.map((key) => [key, values[key]])), ...values.folders?.[owner] } };
     },
     /** The only way in for the renderer. */
     setFromRenderer(patch) {

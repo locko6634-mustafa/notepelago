@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLinkIndex, createLinkRewriter, mapOutsideCode } from './links.js';
+import { createLinkIndex } from './links.js';
+import { createLinkRewriter, mapOutsideCode } from './link-rewrite.js';
 
 const rewrite = (files, moves, from, text) => createLinkRewriter(files, new Map(Object.entries(moves)))(text, from);
 
@@ -39,6 +40,12 @@ test('rename: Markdown links, encoded and relative', () => {
     '![](pics/c%20d.png) ![](<pics/c d.png>) ![[c d.png]]');
 });
 
+test('rename: footnotes and text after a name in brackets are not links', () => {
+  const text = '[^1]: Source says so.\n[Ada]: Source comes tomorrow.\n[Bo]: Source\n[c]: Source.md "title"\n';
+  assert.equal(rewrite(['Source.md', 'n.md'], { 'Source.md': 'New name.md' }, 'n.md', text),
+    text.replace('Source.md', 'New%20name.md'));
+});
+
 test('move: the note that moves keeps its own relative links', () => {
   const files = ['a/n.md', 'a/k.md', 'a/pic.png', 'z.md'];
   assert.equal(rewrite(files, { 'a/n.md': 'b/c/n.md' }, 'a/n.md', '[k](k.md) ![](./pic.png) [[k]] [z](../z.md)'),
@@ -56,6 +63,12 @@ test('code is left alone, text around it is not', () => {
     ['one `two\n[[a]]` [[b]]', ['b']],
     ['a ` b\n\n[[a]] ` c', ['a']],
     ['- ```\n  [[a]]\n  ```\n- [[b]]\r\n', ['b']],
+    ['```\n> ```\n[[a]]\n```\n\n[[b]]', ['b']],
+    ['```\n    ```\n[[a]]\n```\n\n[[b]]', ['b']],
+    ['para\n\n    ```\n    x\n\nthen [[b]]', ['b']],
+    ['# a ` b\ntext [[b]] ` c', ['b']],
+    ['- > ```\n  > [[a]]\n  > ```\n  > [[b]]', ['b']],
+    ['one\rtwo\r\n```\r[[a]]\r```\r[[b]]', ['b']],
   ]) assert.deepEqual([...seen(text).matchAll(/\[\[(\w)\]\]/g)].map((m) => m[1]), found, text);
 });
 

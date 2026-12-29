@@ -1,7 +1,6 @@
 // window.notepelago for the browser demo: the same interface as the desktop preload, with the notes in memory.
 // The map is built by the same js/graph code as in the app and follows every edit.
 import { buildGraph } from '../graph/build.js';
-import { createLinkRewriter } from '../graph/links.js';
 import { localDay } from '../graph/markdown.js';
 import { getLanguage } from '../i18n/index.js';
 import { fold } from '../ui/format.js';
@@ -121,6 +120,7 @@ export function createDemoBridge(samples) {
       if (exists(to) && from.toLowerCase() !== to.toLowerCase()) return fail('exists', 'Already exists');
       if (to.startsWith(`${from}/`)) return fail('invalid', 'A folder cannot move into itself');
       const moves = new Map([...files.keys()].filter((p) => p === from || p.startsWith(`${from}/`)).map((p) => [p, to + p.slice(from.length)]));
+      const { createLinkRewriter } = await import('../graph/link-rewrite.js');
       const rewrite = createLinkRewriter([...files.keys()], moves);
       const linked = [...files].filter(([p]) => (updateLinks || dryRun) && p.endsWith('.md'))
         .map(([p, f]) => [moves.get(p) ?? p, rewrite(f.content, p)]).filter(([, next]) => next !== null);

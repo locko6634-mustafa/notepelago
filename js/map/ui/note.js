@@ -88,7 +88,8 @@ export function createNotePanel(root, model, actions) {
     ticking = ticking.then(async () => {
       if (note?.path !== path) return;
       try {
-        shown = await actions.changeFile(path, (content) => setTaskAtLine(content, line, checked), shown);
+        const now = await actions.changeFile(path, (content) => setTaskAtLine(content, line, checked), shown);
+        if (note?.path === path) shown = now;
       } catch (err) {
         if (note?.path !== path) return;
         shown = null;                // the box goes back to what the file says

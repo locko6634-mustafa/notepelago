@@ -35,6 +35,7 @@ for (const set of ['latin', 'latin-ext']) {
 
 fs.rmSync(at('vendor'), { recursive: true, force: true });
 fs.mkdirSync(at('vendor/fonts'), { recursive: true });
+fs.writeFileSync(at('vendor/package.json'), '{\n  "type": "module"\n}\n'); // the main process loads md.js too
 
 const packages = new Set(Object.values(FONTS).map((f) => f.split('/').slice(0, 2).join('/')));
 await Promise.all(Object.entries(BUNDLES).map(async ([name, contents]) => {
