@@ -736,3 +736,17 @@ test('rename: a link update keeps what another program writes at the same time',
   assert.deepEqual([r.updatedFiles, r.failedFiles], [['both/b.md'], []]);
   assert.equal(await fsp.readFile(file, 'utf8'), '[[both-m]] theirs\n');
 });
+
+test('after a conflict, the rest of a slow write by the other program is still reported', async (t) => {
+  const file = path.join(ROOT, 'slow.md');
+  await fsp.writeFile(file, 'a\n');
+  const v = openVault(t, { hooks: { writeTemp: async (fh, data) => { await fh.writeFile(data); await fsp.writeFile(file, 'half'); } } });
+  await v.watch();
+  const events = [];
+  v.onChange((e) => { if (e.path === 'slow.md') events.push(e); });
+  assert.equal((await v.write('slow.md', 'mine\n', sha('a\n'))).code, 'conflict');
+  await fsp.writeFile(file, 'half and the rest\n');
+  for (let i = 0; i < 60 && !events.length; i += 1) await new Promise((r) => { setTimeout(r, 50); });
+  assert.ok(events.length);
+  assert.ok(events.every((e) => e.own === false));
+});
